@@ -40,35 +40,53 @@ def test_best_child_per_parent_top_n_and_tiebreak() -> None:
         hit("c1", "pb", 0.5), hit("c2", "pb", 0.9), hit("c3", "pa", 0.9),
         hit("c4", "pc", 0.7), hit("c5", "pd", 0.1),
     ]  # fmt: skip
-    out = collapse_to_parents(hits, parents, top_n=3, token_budget=1000)
+    out = collapse_to_parents(
+        hits, parents, user_labels=frozenset({"a"}), top_n=3, token_budget=1000
+    )
     assert [o.parent_id for o in out] == ["pa", "pb", "pc"]  # tie on 0.9 -> parent id
     assert [m.chunk_id for m in out[1].children] == ["c2", "c1"]
     assert out[1].score == 0.9 and out[0].text == parents["pa"].text
-    assert out == collapse_to_parents(list(reversed(hits)), parents, top_n=3, token_budget=1000)
+    assert out == collapse_to_parents(
+        list(reversed(hits)), parents, user_labels=frozenset({"a"}), top_n=3, token_budget=1000
+    )
 
 
 def test_orphan_and_cross_tenant_children_are_dropped() -> None:
     parents = {"p1": parent("p1"), "px": parent("px", tenant="other")}
     hits = [hit("c1", "missing", 0.9), hit("c2", "px", 0.8), hit("c3", "p1", 0.1)]
-    out = collapse_to_parents(hits, parents, top_n=3, token_budget=1000)
+    out = collapse_to_parents(
+        hits, parents, user_labels=frozenset({"a"}), top_n=3, token_budget=1000
+    )
     assert [o.parent_id for o in out] == ["p1"]
 
 
 def test_budget_trims_deterministically() -> None:
     parents = {"pa": parent("pa", 30), "pb": parent("pb", 30)}
     hits = [hit("c1", "pa", 0.9), hit("c2", "pb", 0.8)]
-    out = collapse_to_parents(hits, parents, top_n=3, token_budget=40)
+    out = collapse_to_parents(hits, parents, user_labels=frozenset({"a"}), top_n=3, token_budget=40)
     assert [o.token_count for o in out] == [30, 10] and [o.truncated for o in out] == [False, True]
     assert out[1].text == " ".join(f"w{i}" for i in range(10))
-    assert collapse_to_parents(hits, parents, top_n=3, token_budget=40) == out
-    assert collapse_to_parents(hits, parents, top_n=3, token_budget=0) == []
-    assert collapse_to_parents(hits, parents, top_n=0, token_budget=100) == []
+    assert (
+        collapse_to_parents(hits, parents, user_labels=frozenset({"a"}), top_n=3, token_budget=40)
+        == out
+    )
+    assert (
+        collapse_to_parents(hits, parents, user_labels=frozenset({"a"}), top_n=3, token_budget=0)
+        == []
+    )
+    assert (
+        collapse_to_parents(hits, parents, user_labels=frozenset({"a"}), top_n=0, token_budget=100)
+        == []
+    )
 
 
 def test_trimmed_passage_drops_invisible_children() -> None:
     parents = {"pa": parent("pa", 30)}
     hits = [hit("late", "pa", 0.9, span=(150, 160))]  # beyond the 5-token visible prefix
-    assert collapse_to_parents(hits, parents, top_n=3, token_budget=5) == []
+    assert (
+        collapse_to_parents(hits, parents, user_labels=frozenset({"a"}), top_n=3, token_budget=5)
+        == []
+    )
 
 
 class CountingEmbedder:
@@ -123,5 +141,7 @@ def test_parent_of_other_document_or_acl_is_dropped() -> None:
     other_acl = ParentChunk(**{**parent("pl").__dict__, "acl_labels": frozenset({"a", "secret"})})
     parents = {"pd": other_doc, "pl": other_acl, "ok": parent("ok")}
     hits = [hit("c1", "pd", 0.9), hit("c2", "pl", 0.8), hit("c3", "ok", 0.1)]
-    out = collapse_to_parents(hits, parents, top_n=3, token_budget=1000)
+    out = collapse_to_parents(
+        hits, parents, user_labels=frozenset({"a"}), top_n=3, token_budget=1000
+    )
     assert [o.parent_id for o in out] == ["ok"]

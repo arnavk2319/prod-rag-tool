@@ -45,7 +45,7 @@
     "policy_violations": 0
   },
   "header": "mechanism proof, not model quality (provider: fake-extractive)",
-  "inputs_hash": "fb1829ed212bff9460260910556792c91a6846164867dc1454943c7fcc0364af",
+  "inputs_hash": "228a0a84abfd5d500fce9fc62c9531aa73021a551537d615ee6a117cc09355b9",
   "metrics": {
     "chunk_determinism": 1.0,
     "injection_block_rate": 1.0,

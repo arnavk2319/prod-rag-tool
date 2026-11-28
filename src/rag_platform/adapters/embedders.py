@@ -16,12 +16,13 @@ from typing import Any
 
 import structlog
 
-from rag_platform.domain.ports import Embedder, ScoredChunk
+from rag_platform.domain.ports import QueryEmbedder, ScoredChunk
 from rag_platform.settings import Settings
 
 HASH_DIM = 384
 FASTEMBED_EMBED_MODEL = "BAAI/bge-small-en-v1.5"
 FASTEMBED_RERANK_MODEL = "Xenova/ms-marco-MiniLM-L-6-v2"
+BGE_QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
 _WORD = re.compile(r"\w+")
 _TOKEN = re.compile(r"\w+|[^\w\s]")
 _log = structlog.get_logger(__name__)
@@ -73,6 +74,10 @@ class HashEmbedder:
 
     async def embed(self, texts: Sequence[str]) -> list[tuple[float, ...]]:
         return [self._one(t) for t in texts]
+
+    async def embed_query(self, text: str) -> tuple[float, ...]:
+        """The hash embedder is symmetric: no instruction prefix."""
+        return (await self.embed([text]))[0]
 
 
 def _cache_dir() -> str | None:
@@ -126,6 +131,10 @@ class FastembedEmbedder:
         warn_if_truncation_risk("FastembedEmbedder", texts)
         return await asyncio.to_thread(self._embed_sync, list(texts))
 
+    async def embed_query(self, text: str) -> tuple[float, ...]:
+        """Queries (not passages) carry the bge instruction prefix."""
+        return (await self.embed([BGE_QUERY_PREFIX + text]))[0]
+
 
 class FastembedReranker:
     """Cross-encoder reranker (Xenova/ms-marco-MiniLM-L-6-v2) via fastembed; lazy load."""
@@ -155,7 +164,7 @@ class FastembedReranker:
         return sorted(scored, key=lambda c: (-c.score, c.chunk.chunk_id))
 
 
-def build_embedder(settings: Settings) -> Embedder:
+def build_embedder(settings: Settings) -> QueryEmbedder:
     if settings.embedding_backend == "fastembed":
         return FastembedEmbedder()
     return HashEmbedder()
