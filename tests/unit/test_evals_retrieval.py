@@ -10,10 +10,13 @@ from pathlib import Path
 import pytest
 from evals import check, metrics_data, tune_rerank
 from evals import metrics_retrieval as mr
-from evals.lib import REPO_ROOT
+from evals.lib import REPO_ROOT, section_key
 from evals.metrics_leak import InMemorySource, violations
 
-GOLD = REPO_ROOT / mr.GOLD_DIR
+from tests.evals_paths import ACTIVE_GOLD, ACTIVE_THRESHOLDS
+
+GOLD = ACTIVE_GOLD
+TMP_GOLD = "evals/golden_proposed"  # a throwaway root has no APPROVED marker
 
 
 @pytest.fixture(scope="module")
@@ -123,13 +126,13 @@ def test_tuning_reads_only_tune_split(
     assert seen and set(seen) == {"tune"}
     # corrupt every gate case in a copy: the tuned value must not move
     root = tmp_path / "r"
-    shutil.copytree(GOLD, root / mr.GOLD_DIR)
-    data = json.loads((root / mr.GOLD_DIR / "smoke.yaml").read_text())
+    shutil.copytree(GOLD, root / TMP_GOLD)
+    data = json.loads((root / TMP_GOLD / "smoke.yaml").read_text())
     for c in data["cases"]:
         if c["split"] == "gate":
             c["question"] = "zzz qqq"
             c["gold_chunks"] = []
-    (root / mr.GOLD_DIR / "smoke.yaml").write_text(json.dumps(data))
+    (root / TMP_GOLD / "smoke.yaml").write_text(json.dumps(data))
     assert tune_rerank.run(root)["rerank_min_score"] == base["rerank_min_score"]
 
 
@@ -154,7 +157,7 @@ def test_index_and_quarantine_metrics_hold() -> None:
 
 
 def test_proposed_thresholds_cover_every_group() -> None:
-    t = json.loads((REPO_ROOT / "evals/thresholds.proposed.json").read_text())
+    t = json.loads(ACTIVE_THRESHOLDS.read_text())
     groups = {k for k, v in t.items() if isinstance(v, dict)}
     need = {"retrieval", "hard_zero", "answer", "abstention", "agent"}
     need |= {"performance", "safety", "ingest", "index"}
@@ -165,15 +168,15 @@ def test_proposed_thresholds_cover_every_group() -> None:
 
 
 def test_check_proposed_modes() -> None:
-    t = json.loads((REPO_ROOT / "evals/thresholds.proposed.json").read_text())
+    t = json.loads(ACTIVE_THRESHOLDS.read_text())
     report = json.loads((REPO_ROOT / "evals/results/latest.json").read_text())
-    assert check.check_proposed(report, t) == []
+    assert check.check_proposed(report, t, section_key()) == []
     bad = json.loads(json.dumps(report))
-    bad["proposed"]["metrics"]["recall_at_5"] = 0.5
-    del bad["proposed"]["metrics"]["ndcg_at_10"]
-    errs = check.check_proposed(bad, t)
+    bad[section_key()]["metrics"]["recall_at_5"] = 0.5
+    del bad[section_key()]["metrics"]["ndcg_at_10"]
+    errs = check.check_proposed(bad, t, section_key())
     assert any("recall_at_5" in e for e in errs) and any("ndcg_at_10" in e for e in errs)
-    assert check.check_proposed({}, t)  # no proposed section
+    assert check.check_proposed({}, t, section_key())  # no proposed section
 
 
 def test_default_check_ignores_the_proposed_section() -> None:

@@ -271,6 +271,8 @@ def block_evals(root: Path) -> str:
     th_flat: dict[str, float] = {}
     if th_path.is_file():
         for grp in json.loads(th_path.read_text(encoding="utf-8")).values():
+            if not isinstance(grp, dict):  # `_status` / `_pending_metrics` markers
+                continue
             for k, v in grp.items():
                 th_flat[k] = v
     L = [

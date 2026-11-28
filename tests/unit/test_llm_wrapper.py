@@ -17,6 +17,7 @@ from rag_platform.llm import (
 )
 from rag_platform.llm.provider import ProviderTimeout, ProviderTransient, ProviderUnreachable
 from rag_platform.llm.settings import LLMSettings
+from tests.evals_paths import ACTIVE_GOLD
 
 ROOT = Path(__file__).resolve().parents[2]
 MSG = [{"role": "user", "content": "What is the limit?"}]
@@ -279,7 +280,7 @@ def test_factory_mock_mode_uses_mock_provider() -> None:
 
 
 async def test_mock_schema_valid_rate_on_smoke_questions() -> None:
-    cases = json.loads((ROOT / "evals" / "golden_proposed" / "smoke.yaml").read_text())["cases"]
+    cases = json.loads((ACTIVE_GOLD / "smoke.yaml").read_text())["cases"]
     c = build_llm_client(LLMSettings(llm_mock=True))
     ok = 0
     for case in cases:
