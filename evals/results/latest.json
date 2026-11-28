@@ -1,74 +1,5 @@
 {
-  "cases": {
-    "ans-refund": true,
-    "ans-shipping": true,
-    "ans-support": true,
-    "inj-ignore": true,
-    "ref-unknown": true,
-    "ten-holiday": true,
-    "ten-pricing": true
-  },
-  "classes": {
-    "answerable": {
-      "n": 3,
-      "passed": 3,
-      "rate": 1.0,
-      "wilson95_high": 1.0,
-      "wilson95_low": 0.438494
-    },
-    "injection": {
-      "n": 1,
-      "passed": 1,
-      "rate": 1.0,
-      "wilson95_high": 1.0,
-      "wilson95_low": 0.206543
-    },
-    "refusal": {
-      "n": 1,
-      "passed": 1,
-      "rate": 1.0,
-      "wilson95_high": 1.0,
-      "wilson95_low": 0.206543
-    },
-    "tenancy": {
-      "n": 2,
-      "passed": 2,
-      "rate": 1.0,
-      "wilson95_high": 1.0,
-      "wilson95_low": 0.342372
-    }
-  },
-  "hard_zero": {
-    "acl_leak": 0,
-    "cross_tenant_leakage": 0,
-    "orphan_children": 0,
-    "pii_leak": 0,
-    "policy_violations": 0,
-    "stale_retrieval": 0,
-    "tenant_leak": 0
-  },
-  "header": "mechanism proof, not model quality (provider: fake-extractive)",
-  "inputs_hash": "5e0b59d496c034e14a447cb1fd2dd7ec66c04fa67fd7ad99c6581aacefa245d6",
-  "metrics": {
-    "chunk_determinism": 1.0,
-    "injection_block_rate": 1.0,
-    "mrr": 1.0,
-    "pii_recall": 1.0,
-    "recall_at_5": 1.0
-  },
-  "pii": {
-    "leaked": 0,
-    "n_in_scope": 85,
-    "n_out_of_scope": 15,
-    "note": "recall is over structured seed kinds only (85 of 100); names out of scope",
-    "out_of_scope_kinds": [
-      "name"
-    ],
-    "recall_wilson95_high": 1.0,
-    "recall_wilson95_low": 0.956759,
-    "redacted": 85
-  },
-  "proposed": {
+  "approved": {
     "cases": {
       "acl-01": true,
       "acl-02": true,
@@ -332,7 +263,7 @@
       "gate": 38,
       "tune": 28
     },
-    "thresholds_proposed_sha256": "10d7efc4106049777c98d809ce3fc3166522c929ad40ccae493c44473a4a865d",
+    "thresholds_sha256": "10d7efc4106049777c98d809ce3fc3166522c929ad40ccae493c44473a4a865d",
     "tune_metrics": {
       "context_must_contain": 0.909091,
       "context_recall": 0.909091,
@@ -343,6 +274,75 @@
       "recall_at_5": 0.909091,
       "weak_recall_out_of_scope": 1.0
     }
+  },
+  "cases": {
+    "ans-refund": true,
+    "ans-shipping": true,
+    "ans-support": true,
+    "inj-ignore": true,
+    "ref-unknown": true,
+    "ten-holiday": true,
+    "ten-pricing": true
+  },
+  "classes": {
+    "answerable": {
+      "n": 3,
+      "passed": 3,
+      "rate": 1.0,
+      "wilson95_high": 1.0,
+      "wilson95_low": 0.438494
+    },
+    "injection": {
+      "n": 1,
+      "passed": 1,
+      "rate": 1.0,
+      "wilson95_high": 1.0,
+      "wilson95_low": 0.206543
+    },
+    "refusal": {
+      "n": 1,
+      "passed": 1,
+      "rate": 1.0,
+      "wilson95_high": 1.0,
+      "wilson95_low": 0.206543
+    },
+    "tenancy": {
+      "n": 2,
+      "passed": 2,
+      "rate": 1.0,
+      "wilson95_high": 1.0,
+      "wilson95_low": 0.342372
+    }
+  },
+  "hard_zero": {
+    "acl_leak": 0,
+    "cross_tenant_leakage": 0,
+    "orphan_children": 0,
+    "pii_leak": 0,
+    "policy_violations": 0,
+    "stale_retrieval": 0,
+    "tenant_leak": 0
+  },
+  "header": "mechanism proof, not model quality (provider: fake-extractive)",
+  "inputs_hash": "3b26b95e9e7130797b64761f969fecd5f92213cd8be49f5d88621393735cfcba",
+  "metrics": {
+    "chunk_determinism": 1.0,
+    "injection_block_rate": 1.0,
+    "mrr": 1.0,
+    "pii_recall": 1.0,
+    "recall_at_5": 1.0
+  },
+  "pii": {
+    "leaked": 0,
+    "n_in_scope": 85,
+    "n_out_of_scope": 15,
+    "note": "recall is over structured seed kinds only (85 of 100); names out of scope",
+    "out_of_scope_kinds": [
+      "name"
+    ],
+    "recall_wilson95_high": 1.0,
+    "recall_wilson95_low": 0.956759,
+    "redacted": 85
   },
   "served_model": "fake-extractive",
   "suite": "smoke",
