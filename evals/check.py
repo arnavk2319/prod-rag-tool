@@ -124,6 +124,26 @@ def check_regressions(
     ]
 
 
+def check_proposed(report: dict[str, Any], thresholds: dict[str, Any]) -> list[str]:
+    """Proposed thresholds against `report["proposed"]["metrics"]` (reported, never gating CI).
+
+    Metrics named in `_pending_metrics` are not computed yet and are skipped; any other
+    thresholded metric missing from the report is an error.
+    """
+    section = report.get("proposed")
+    if not isinstance(section, dict) or not isinstance(section.get("metrics"), dict):
+        return ["report has no proposed section (run `python -m evals.run --suite smoke`)"]
+    metrics: dict[str, Any] = section["metrics"]
+    pending = thresholds.get("_pending_metrics", [])
+    skip = {str(m) for m in pending} if isinstance(pending, list) else set()
+    errs = check_thresholds(metrics, thresholds)
+    for key in flatten_thresholds(thresholds):
+        name = key.removeprefix("max_")
+        if name not in metrics and name not in skip:
+            errs.append(f"threshold {key}: metric {name} missing from proposed report")
+    return errs
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="evals.check")
     ap.add_argument("--root", type=Path, default=REPO_ROOT)
@@ -131,11 +151,17 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--baseline", type=Path, default=None)
     ap.add_argument("--thresholds", type=Path, default=None)
     ap.add_argument("--known-flips", type=Path, default=None)
+    ap.add_argument(
+        "--proposed",
+        action="store_true",
+        help="check evals/thresholds.proposed.json against the report's proposed section only",
+    )
     args = ap.parse_args(argv)
     root: Path = args.root
     report_p = args.report or root / "evals/results/latest.json"
     base_p = args.baseline or root / "evals/results/baseline.json"
-    thr_p = args.thresholds or root / "evals/thresholds.json"
+    default_thr = "evals/thresholds.proposed.json" if args.proposed else "evals/thresholds.json"
+    thr_p = args.thresholds or root / default_thr
     flips_p = args.known_flips or root / "evals/known_flips.yaml"
     try:
         report = json.loads(report_p.read_text(encoding="utf-8"))
@@ -146,6 +172,11 @@ def main(argv: list[str] | None = None) -> int:
     if not isinstance(report, dict) or not isinstance(thresholds, dict):
         print("FAIL report and thresholds must be JSON objects", file=sys.stderr)
         return 1
+    if args.proposed:
+        errs = check_proposed(report, thresholds) + check_stale(report, root)
+        for msg in errs:
+            print(f"FAIL {msg}", file=sys.stderr)
+        return 1 if errs else 0
     metrics = report.get("metrics")
     if not isinstance(metrics, dict):
         metrics = {}

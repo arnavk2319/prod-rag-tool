@@ -13,6 +13,10 @@ HASHED_PATHS = (
     "config",
     "evals/golden",
     "evals/thresholds.json",
+    "evals/golden_proposed",
+    "evals/thresholds.proposed.json",
+    "evals/tuning",
+    "evals/fixtures",
     "data",
     # harness itself: editing the suite or the harness makes latest.json stale
     "evals/suites",

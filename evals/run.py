@@ -12,9 +12,12 @@ from typing import Any
 
 from evals.lib import REPO_ROOT, inputs_hash, wilson_interval, write_report
 from evals.metrics_chunking import chunk_determinism, orphan_children
+from evals.metrics_data import index_metrics, quarantine_metrics
 from evals.metrics_leak import evaluate as leak_evaluate
 from evals.metrics_pii import evaluate as pii_evaluate
 from evals.metrics_policy import evaluate as policy_evaluate
+from evals.metrics_retrieval import GOLD_DIR
+from evals.metrics_retrieval import evaluate as retrieval_evaluate
 from evals.providers import SERVED_MODEL, ExtractiveFakeProvider, overlap, render_prompt
 from rag_platform.domain.ports import ModelProvider
 
@@ -107,6 +110,42 @@ async def run_cases(cases: list[Case], provider: ModelProvider) -> dict[str, dic
     return out
 
 
+def proposed_section(root: Path, pii: dict[str, Any], determinism: float) -> dict[str, Any] | None:
+    """Retrieval, ingest and index metrics against the proposed golden set and thresholds.
+
+    Absent when `evals/golden_proposed/smoke.yaml` does not exist. `metrics` holds gate-split
+    retrieval numbers plus hard-zero counts, ingest and index metrics (the keys of
+    `evals/thresholds.proposed.json`); tune-split numbers sit beside it, for reading only.
+    """
+    if not (root / GOLD_DIR / "smoke.yaml").is_file():
+        return None
+    ret = retrieval_evaluate(root)
+    idx, quar = index_metrics(root), quarantine_metrics(root)
+    metrics: dict[str, float] = dict(ret["metrics"])
+    metrics.update({f"{k}": float(v) for k, v in ret["hard_zero"].items()})
+    metrics["pii_recall"] = pii["metrics"]["pii_recall"]
+    metrics["pii_leak"] = float(pii["hard_zero"]["pii_leak"])
+    metrics["chunk_determinism"] = determinism
+    metrics.update(quar["metrics"])
+    metrics.update(idx["metrics"])
+    return {
+        "header": HEADER,
+        "split_for_metrics": "gate",
+        "golden_sha256": ret["golden_sha256"],
+        "thresholds_proposed_sha256": ret["thresholds_proposed_sha256"],
+        "n_cases": ret["n_cases"],
+        "splits": ret["splits"],
+        "min_score": ret["min_score"],
+        "metrics": metrics,
+        "tune_metrics": ret["tune_metrics"],
+        "classes": ret["classes"],
+        "hard_zero": ret["hard_zero"],
+        "index": {k: idx[k] for k in ("gate_passed", "gate_failures", "rows")},
+        "quarantine": {k: quar[k] for k in ("n_files", "mismatches")},
+        "cases": ret["cases"],
+    }
+
+
 def build_report(
     suite: str, cases: list[Case], results: dict[str, dict[str, Any]], root: Path
 ) -> dict[str, Any]:
@@ -131,7 +170,7 @@ def build_report(
     metrics.update(pii["metrics"])
     metrics["chunk_determinism"] = chunk_determinism(root)
     suite_text = (root / "evals" / "suites" / f"{suite}.jsonl").read_bytes()
-    return {
+    report: dict[str, Any] = {
         "header": HEADER,
         "suite": suite,
         "served_model": SERVED_MODEL,
@@ -153,6 +192,10 @@ def build_report(
         "classes": classes,
         "cases": {cid: bool(r["passed"]) for cid, r in results.items()},
     }
+    proposed = proposed_section(root, pii, metrics["chunk_determinism"])
+    if proposed is not None:
+        report["proposed"] = proposed
+    return report
 
 
 def log_mlflow(report: dict[str, Any]) -> bool:

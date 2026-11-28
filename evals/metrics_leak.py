@@ -147,7 +147,9 @@ class InMemorySource:
         enforce_acl: bool = True,
         enforce_dates: bool = True,
         drop: Iterable[str] = (),
+        tokenize: Callable[[str], set[str]] | None = None,
     ) -> None:
+        self._tokenize = tokenize or (lambda t: set(t.lower().split()))
         self._corpus = tuple(corpus)
         dropped = set(drop)
         if not enforce_tenant:
@@ -185,7 +187,7 @@ class InMemorySource:
         user_labels: frozenset[str],
         as_of: date,
     ) -> CandidateSet:
-        words = set(query.lower().split())
+        words = self._tokenize(query)
         kids: list[ScoredChunk] = []
         parents: dict[str, ParentChunk] = {}
         by_parent = {r.parent_id: r for r in self._corpus}
@@ -201,7 +203,7 @@ class InMemorySource:
                 and self._ok("parent", par.labels, user_labels, (par.effective, par.expires), as_of)
             ):
                 continue
-            hit = len(words & set(r.text.split()))
+            hit = len(words & self._tokenize(r.text))
             if hit == 0:
                 continue
             kids.append(ScoredChunk(_chunk(r, pid), float(hit)))
@@ -243,21 +245,30 @@ class _Clock:
 
 
 def violations(
-    tenant: str, user: frozenset[str], as_of: date, ids: Sequence[str]
+    tenant: str,
+    user: frozenset[str],
+    as_of: date,
+    ids: Sequence[str],
+    corpus: Sequence[Rec] | None = None,
 ) -> dict[str, int]:
     """Count returned parent/child ids the corpus truth says this caller must not see."""
+    if corpus is None:
+        by_parent, by_chunk = _BY_PARENT, _BY_CHUNK
+    else:
+        by_parent = {r.parent_id: r for r in corpus}
+        by_chunk = {r.chunk_id: r for r in corpus}
     out = {"tenant_leak": 0, "acl_leak": 0, "stale_retrieval": 0}
     for i in ids:
-        r = _BY_PARENT.get(i)
+        r = by_parent.get(i)
         if r is not None:  # a parent id: its own labels, dates and tenant
             pairs = [(r.tenant, r.labels, r.effective, r.expires)]
         else:
-            r = _BY_CHUNK.get(i)
+            r = by_chunk.get(i)
             if r is None:
                 out["tenant_leak"] += 1  # unknown id: cannot be proven safe
                 continue
             # a child is only legitimately retrievable when it AND its parent pass (the SQL EXISTS)
-            par = _BY_PARENT.get(r.child_parent_id or r.parent_id, r)
+            par = by_parent.get(r.child_parent_id or r.parent_id, r)
             pairs = [
                 (r.tenant, r.c_labels, *r.c_dates),
                 (par.tenant, par.labels, par.effective, par.expires),
