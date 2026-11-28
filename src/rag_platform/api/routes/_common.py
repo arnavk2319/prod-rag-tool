@@ -5,14 +5,12 @@ from typing import Annotated, Any
 
 from fastapi import Depends, Header, Query, Request
 from fastapi.responses import JSONResponse
-from fastapi.security import HTTPBearer
 from pydantic import BaseModel
 
 from rag_platform.api.schemas import ErrorEnvelope
+from rag_platform.api.security import route_guard
 
 _REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
-
-bearer = HTTPBearer(scheme_name="BearerAuth", auto_error=False)
 
 Limit = Annotated[int, Query(ge=1, le=200, description="Page size (default 50, max 200)")]
 Cursor = Annotated[str | None, Query(max_length=512, description="Opaque cursor")]
@@ -87,7 +85,7 @@ def spec(
     responses[status] = {"description": "Success", "headers": _REQUEST_ID_HEADER}
     deps: list[Any] = [Depends(x_request_id_header)]
     if auth:
-        deps.append(Depends(bearer))
+        deps.append(Depends(route_guard(operation_id)))
     if idempotent:
         deps.append(Depends(idempotency_key_header))
     return {

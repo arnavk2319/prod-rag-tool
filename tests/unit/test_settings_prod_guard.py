@@ -10,7 +10,12 @@ GOOD_DB = "postgresql+psycopg://rag:s3cure-Xy9zQ@db:5432/rag"
 
 
 def _prod(**kw: str) -> Settings:
-    base = {"app_env": "prod", "jwt_signing_key": GOOD_KEY, "database_url": GOOD_DB}
+    base = {
+        "app_env": "prod",
+        "provider": "real",
+        "jwt_signing_key": GOOD_KEY,
+        "database_url": GOOD_DB,
+    }
     return Settings(_env_file=None, **{**base, **kw})  # type: ignore[arg-type]
 
 
@@ -60,4 +65,5 @@ def test_guard_runs_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
         Settings()
     monkeypatch.setenv("JWT_SIGNING_KEY", GOOD_KEY)
     monkeypatch.setenv("DATABASE_URL", GOOD_DB)
+    monkeypatch.setenv("PROVIDER", "real")
     assert Settings().app_env == "prod"

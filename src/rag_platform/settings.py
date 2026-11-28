@@ -53,6 +53,8 @@ class Settings(BaseSettings):
             password = urlsplit(getattr(self, name)).password
             if password is not None and password.lower() in _DEV_PASSWORDS:
                 raise ValueError(f"{name} embeds a dev placeholder password when app_env=prod")
+        if self.provider == "fake":
+            raise ValueError("provider must not be 'fake' when app_env=prod")
         return self
 
 
