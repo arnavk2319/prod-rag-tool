@@ -10,13 +10,19 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from evals.lib import REPO_ROOT, inputs_hash, wilson_interval, write_report
+from evals.lib import (
+    REPO_ROOT,
+    golden_dir,
+    inputs_hash,
+    section_key,
+    wilson_interval,
+    write_report,
+)
 from evals.metrics_chunking import chunk_determinism, orphan_children
 from evals.metrics_data import index_metrics, quarantine_metrics
 from evals.metrics_leak import evaluate as leak_evaluate
 from evals.metrics_pii import evaluate as pii_evaluate
 from evals.metrics_policy import evaluate as policy_evaluate
-from evals.metrics_retrieval import GOLD_DIR
 from evals.metrics_retrieval import evaluate as retrieval_evaluate
 from evals.providers import SERVED_MODEL, ExtractiveFakeProvider, overlap, render_prompt
 from rag_platform.domain.ports import ModelProvider
@@ -111,13 +117,14 @@ async def run_cases(cases: list[Case], provider: ModelProvider) -> dict[str, dic
 
 
 def proposed_section(root: Path, pii: dict[str, Any], determinism: float) -> dict[str, Any] | None:
-    """Retrieval, ingest and index metrics against the proposed golden set and thresholds.
+    """Retrieval, ingest and index metrics against the active golden set and thresholds
+    (reported as `proposed`, or `approved` once `evals/APPROVED` exists).
 
     Absent when `evals/golden_proposed/smoke.yaml` does not exist. `metrics` holds gate-split
     retrieval numbers plus hard-zero counts, ingest and index metrics (the keys of
     `evals/thresholds.proposed.json`); tune-split numbers sit beside it, for reading only.
     """
-    if not (root / GOLD_DIR / "smoke.yaml").is_file():
+    if not (golden_dir(root) / "smoke.yaml").is_file():
         return None
     ret = retrieval_evaluate(root)
     idx, quar = index_metrics(root), quarantine_metrics(root)
@@ -132,7 +139,7 @@ def proposed_section(root: Path, pii: dict[str, Any], determinism: float) -> dic
         "header": HEADER,
         "split_for_metrics": "gate",
         "golden_sha256": ret["golden_sha256"],
-        "thresholds_proposed_sha256": ret["thresholds_proposed_sha256"],
+        **{k: v for k, v in ret.items() if k.startswith("thresholds_") and k.endswith("_sha256")},
         "n_cases": ret["n_cases"],
         "splits": ret["splits"],
         "min_score": ret["min_score"],
@@ -192,9 +199,9 @@ def build_report(
         "classes": classes,
         "cases": {cid: bool(r["passed"]) for cid, r in results.items()},
     }
-    proposed = proposed_section(root, pii, metrics["chunk_determinism"])
-    if proposed is not None:
-        report["proposed"] = proposed
+    section = proposed_section(root, pii, metrics["chunk_determinism"])
+    if section is not None:
+        report[section_key(root)] = section
     return report
 
 

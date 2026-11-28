@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from evals.lib import REPO_ROOT, inputs_hash
+from evals.lib import REPO_ROOT, inputs_hash, is_approved, section_key
 
 
 def flatten_thresholds(t: dict[str, Any]) -> dict[str, float]:
@@ -124,23 +124,25 @@ def check_regressions(
     ]
 
 
-def check_proposed(report: dict[str, Any], thresholds: dict[str, Any]) -> list[str]:
-    """Proposed thresholds against `report["proposed"]["metrics"]` (reported, never gating CI).
+def check_proposed(
+    report: dict[str, Any], thresholds: dict[str, Any], key: str = "proposed"
+) -> list[str]:
+    """Thresholds against `report[key]["metrics"]` (`proposed`: reported only; `approved`: gates).
 
     Metrics named in `_pending_metrics` are not computed yet and are skipped; any other
     thresholded metric missing from the report is an error.
     """
-    section = report.get("proposed")
+    section = report.get(key)
     if not isinstance(section, dict) or not isinstance(section.get("metrics"), dict):
-        return ["report has no proposed section (run `python -m evals.run --suite smoke`)"]
+        return [f"report has no {key} section (run `python -m evals.run --suite smoke`)"]
     metrics: dict[str, Any] = section["metrics"]
     pending = thresholds.get("_pending_metrics", [])
     skip = {str(m) for m in pending} if isinstance(pending, list) else set()
     errs = check_thresholds(metrics, thresholds)
-    for key in flatten_thresholds(thresholds):
-        name = key.removeprefix("max_")
+    for thr_key in flatten_thresholds(thresholds):
+        name = thr_key.removeprefix("max_")
         if name not in metrics and name not in skip:
-            errs.append(f"threshold {key}: metric {name} missing from proposed report")
+            errs.append(f"threshold {thr_key}: metric {name} missing from {key} report")
     return errs
 
 
@@ -161,6 +163,7 @@ def main(argv: list[str] | None = None) -> int:
     report_p = args.report or root / "evals/results/latest.json"
     base_p = args.baseline or root / "evals/results/baseline.json"
     default_thr = "evals/thresholds.proposed.json" if args.proposed else "evals/thresholds.json"
+    promoted = is_approved(root) and not args.proposed
     thr_p = args.thresholds or root / default_thr
     flips_p = args.known_flips or root / "evals/known_flips.yaml"
     try:
@@ -173,14 +176,20 @@ def main(argv: list[str] | None = None) -> int:
         print("FAIL report and thresholds must be JSON objects", file=sys.stderr)
         return 1
     if args.proposed:
-        errs = check_proposed(report, thresholds) + check_stale(report, root)
+        errs = check_proposed(report, thresholds, section_key(root)) + check_stale(report, root)
         for msg in errs:
             print(f"FAIL {msg}", file=sys.stderr)
         return 1 if errs else 0
     metrics = report.get("metrics")
     if not isinstance(metrics, dict):
         metrics = {}
-    errs = check_thresholds(metrics, thresholds, str(report.get("suite", "")))
+    # Promoted table (same layout as the proposed file, marked by `_pending_metrics`): the
+    # `approved` section carries the gate; legacy tables keep the original top-level rule.
+    new_layout = promoted and "_pending_metrics" in thresholds
+    if new_layout:
+        errs = invalid_metrics(metrics) + check_proposed(report, thresholds, section_key(root))
+    else:
+        errs = check_thresholds(metrics, thresholds, str(report.get("suite", "")))
     errs += check_hard_zero(report)
     errs += check_stale(report, root)
     if base_p.is_file():

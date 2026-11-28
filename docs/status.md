@@ -60,8 +60,8 @@ available; otherwise the block is left as committed.
 | T-011 | Index version gate, atomic alias swap, rollback, retention | P2 | merged | T-010, T-045 | [#32](https://github.com/arnavk2319/prod-rag-tool/pull/32) |
 | T-012 | Hybrid retrieval (one SQL round trip) | P2 | merged | T-009, T-011, T-044 | [#33](https://github.com/arnavk2319/prod-rag-tool/pull/33) |
 | T-013 | Tenant, ACL and RLS leak tests with hard-zero metrics | P2 | merged | T-012, T-044 | [#34](https://github.com/arnavk2319/prod-rag-tool/pull/34) |
-| T-014 | Retrieval and ingest evals, smoke.yaml proposed, thresholds proposed | P2 | in progress | T-005, T-012, T-013 | - |
-| T-015 | HUMAN: Gate A2, promote golden set and thresholds | P2 | planned | T-014 | - |
+| T-014 | Retrieval and ingest evals, smoke.yaml proposed, thresholds proposed | P2 | merged | T-005, T-012, T-013 | [#35](https://github.com/arnavk2319/prod-rag-tool/pull/35) |
+| T-015 | HUMAN: Gate A2, promote golden set and thresholds | P2 | in progress | T-014 | - |
 | T-016 | LLM wrapper: OpenAICompatProvider, models.yaml, breaker, mock mode | P3 | planned | T-002 | - |
 | T-017 | Verifier and fake-extractive provider | P3 | planned | T-002 | - |
 | T-018 | Prompts, per-model profiles, query rewrite, input and output guardrails | P3 | planned | T-017 | - |
