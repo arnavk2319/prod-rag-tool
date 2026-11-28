@@ -48,10 +48,12 @@
     "tenant_leak": 0
   },
   "header": "mechanism proof, not model quality (provider: fake-extractive)",
-  "inputs_hash": "5e0b59d496c034e14a447cb1fd2dd7ec66c04fa67fd7ad99c6581aacefa245d6",
+  "inputs_hash": "340469d56493e3b57203902701c38d570d9a735545f4ee8834e9863b7f6bfbef",
   "metrics": {
     "chunk_determinism": 1.0,
+    "citation_validity": 1.0,
     "injection_block_rate": 1.0,
+    "lexical_groundedness": 1.0,
     "mrr": 1.0,
     "pii_recall": 1.0,
     "recall_at_5": 1.0
