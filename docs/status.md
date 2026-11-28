@@ -109,7 +109,7 @@ Generated from code and config, so it cannot drift from the repository.
 | Embedding model | `BAAI/bge-small-en-v1.5`, 384 dims; backend default `hash` (`hash` = deterministic test embedder) |
 | Reranker | `Xenova/ms-marco-MiniLM-L-6-v2` adapter exists; not yet wired into any retrieval path |
 | Provider default | `fake` (no real model is called by default) |
-| LLM fallback chain | not built: `config/models.yaml` does not exist yet |
+| LLM fallback chain | `config/models.yaml` entries: `qwen`, `gemma`, `llama`, `fake-extractive` |
 | Pipeline policy gate | code present |
 | Vector store and index | Postgres with pgvector (`pgvector/pgvector:0.8.0-pg16`); tables `index_versions`, `index_alias`, `chunks` exist in the schema; the per-partition HNSW index DDL exists, but no index is populated or queried yet |
 | Registry | `registry_pointers` table exists in the schema; nothing writes it yet |
