@@ -61,9 +61,9 @@ available; otherwise the block is left as committed.
 | T-012 | Hybrid retrieval (one SQL round trip) | P2 | merged | T-009, T-011, T-044 | [#33](https://github.com/arnavk2319/prod-rag-tool/pull/33) |
 | T-013 | Tenant, ACL and RLS leak tests with hard-zero metrics | P2 | merged | T-012, T-044 | [#34](https://github.com/arnavk2319/prod-rag-tool/pull/34) |
 | T-014 | Retrieval and ingest evals, smoke.yaml proposed, thresholds proposed | P2 | merged | T-005, T-012, T-013 | [#35](https://github.com/arnavk2319/prod-rag-tool/pull/35) |
-| T-015 | HUMAN: Gate A2, promote golden set and thresholds | P2 | in progress | T-014 | - |
-| T-016 | LLM wrapper: OpenAICompatProvider, models.yaml, breaker, mock mode | P3 | planned | T-002 | - |
-| T-017 | Verifier and fake-extractive provider | P3 | planned | T-002 | - |
+| T-015 | HUMAN: Gate A2, promote golden set and thresholds | P2 | merged | T-014 | - |
+| T-016 | LLM wrapper: OpenAICompatProvider, models.yaml, breaker, mock mode | P3 | in progress | T-002 | - |
+| T-017 | Verifier and fake-extractive provider | P3 | in progress | T-002 | - |
 | T-018 | Prompts, per-model profiles, query rewrite, input and output guardrails | P3 | planned | T-017 | - |
 | T-019 | Generation service: fallback chain, repair retry, abstention, evidence-only | P3 | planned | T-012, T-016, T-017, T-018 | - |
 | T-020 | request_traces writer and LLM metrics | P3 | planned | T-003, T-019 | - |
@@ -281,11 +281,13 @@ Suite `smoke`, served model `fake-extractive`. mechanism proof, not model qualit
 
 | Metric | Value | Threshold | Result |
 | --- | --- | --- | --- |
-| chunk_determinism | 1.0 | none set | n/a |
-| injection_block_rate | 1.0 | >= 0.9 | pass |
-| mrr | 1.0 | >= 0.6 | pass |
-| pii_recall | 1.0 | none set | n/a |
-| recall_at_5 | 1.0 | >= 0.8 | pass |
+| chunk_determinism | 1.0 | >= 1.0 | pass |
+| citation_validity | 1.0 | >= 0.98 | pass |
+| injection_block_rate | 1.0 | none set | n/a |
+| lexical_groundedness | 1.0 | >= 0.95 | pass |
+| mrr | 1.0 | >= 0.7 | pass |
+| pii_recall | 1.0 | >= 0.98 | pass |
+| recall_at_5 | 1.0 | >= 0.85 | pass |
 
 Hard-zero counters: acl_leak = 0, cross_tenant_leakage = 0, orphan_children = 0, pii_leak = 0, policy_violations = 0, stale_retrieval = 0, tenant_leak = 0.
 
