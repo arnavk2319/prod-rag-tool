@@ -10,6 +10,7 @@ import pytest
 
 from rag_platform.adapters import embedders as emb
 from rag_platform.adapters.embedders import (
+    BGE_QUERY_PREFIX,
     FastembedEmbedder,
     FastembedReranker,
     HashEmbedder,
@@ -157,12 +158,20 @@ async def test_fastembed_embed_preserves_order_for_many_texts(stub_fastembed: No
     assert [v[0] for v in out] == [float(i) for i in range(1, 80)]
 
 
-@pytest.mark.xfail(
-    strict=True, reason="known gap: bge query instruction prefix not applied to queries"
-)
 async def test_query_prefix_applied_for_queries(stub_fastembed: None) -> None:
     e = FastembedEmbedder()
-    assert hasattr(e, "embed_query")
+    q = await e.embed_query("refund window")
+    (m,) = StubTE.instances
+    assert m.calls[-1][0] == [BGE_QUERY_PREFIX + "refund window"]
+    assert BGE_QUERY_PREFIX == "Represent this sentence for searching relevant passages: "
+    assert len(q) == 384
+    await e.embed(["refund window"])  # passages stay unprefixed
+    assert m.calls[-1][0] == ["refund window"]
+
+
+async def test_hash_embedder_query_matches_passage_embedding() -> None:
+    h = HashEmbedder()
+    assert await h.embed_query("a b") == (await h.embed(["a b"]))[0]
 
 
 async def test_fastembed_missing_model_is_clean_error(

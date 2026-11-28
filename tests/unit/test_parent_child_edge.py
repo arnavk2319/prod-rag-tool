@@ -296,8 +296,15 @@ def _hit(cid: str, pid: str, score: float, tenant: str = "t", version: str = "v1
 
 
 def test_collapse_empty_inputs() -> None:
-    assert collapse_to_parents([], {}, top_n=3, token_budget=100) == []
-    assert collapse_to_parents([_hit("c", "p", 1.0)], {}, top_n=3, token_budget=100) == []
+    assert (
+        collapse_to_parents([], {}, user_labels=frozenset({"a"}), top_n=3, token_budget=100) == []
+    )
+    assert (
+        collapse_to_parents(
+            [_hit("c", "p", 1.0)], {}, user_labels=frozenset({"a"}), top_n=3, token_budget=100
+        )
+        == []
+    )
 
 
 def test_collapse_is_input_order_independent() -> None:
@@ -306,10 +313,17 @@ def test_collapse_is_input_order_independent() -> None:
         _hit("c1", "pa", 0.5), _hit("c2", "pa", 0.5), _hit("c3", "pb", 0.5),
         _hit("c4", "pc", 0.9), _hit("c5", "pb", 0.2),
     ]  # fmt: skip
-    ref = collapse_to_parents(hits, parents, top_n=3, token_budget=1000)
+    ref = collapse_to_parents(
+        hits, parents, user_labels=frozenset({"a"}), top_n=3, token_budget=1000
+    )
     assert [o.parent_id for o in ref] == ["pc", "pa", "pb"]
     for perm in itertools.permutations(hits):
-        assert collapse_to_parents(list(perm), parents, top_n=3, token_budget=1000) == ref
+        assert (
+            collapse_to_parents(
+                list(perm), parents, user_labels=frozenset({"a"}), top_n=3, token_budget=1000
+            )
+            == ref
+        )
     pa = ref[1]
     assert [m.chunk_id for m in pa.children] == ["c1", "c2"]  # tie on score -> chunk id
 
@@ -317,20 +331,33 @@ def test_collapse_is_input_order_independent() -> None:
 def test_collapse_top_n_and_best_score() -> None:
     parents = {p: _parent(p) for p in ("pa", "pb", "pc")}
     hits = [_hit("c1", "pa", 0.1), _hit("c2", "pa", 0.8), _hit("c3", "pb", 0.7)]
-    out = collapse_to_parents(hits, parents, top_n=1, token_budget=1000)
+    out = collapse_to_parents(
+        hits, parents, user_labels=frozenset({"a"}), top_n=1, token_budget=1000
+    )
     assert [(o.parent_id, o.score) for o in out] == [("pa", 0.8)]
-    assert collapse_to_parents(hits, parents, top_n=-3, token_budget=1000) == []
+    assert (
+        collapse_to_parents(
+            hits, parents, user_labels=frozenset({"a"}), top_n=-3, token_budget=1000
+        )
+        == []
+    )
 
 
 def test_collapse_first_parent_larger_than_budget_is_trimmed_not_dropped() -> None:
     """Reported behaviour: an oversize best parent is truncated to the budget (truncated=True)."""
     parents = {"pa": _parent("pa", 50), "pb": _parent("pb", 5)}
     out = collapse_to_parents(
-        [_hit("c1", "pa", 0.9), _hit("c2", "pb", 0.5)], parents, top_n=3, token_budget=20
+        [_hit("c1", "pa", 0.9), _hit("c2", "pb", 0.5)],
+        parents,
+        user_labels=frozenset({"a"}),
+        top_n=3,
+        token_budget=20,
     )
     assert [(o.parent_id, o.token_count, o.truncated) for o in out] == [("pa", 20, True)]
     assert count_tokens(out[0].text) == 20  # budget fully used, second parent gets nothing
-    exact = collapse_to_parents([_hit("c1", "pa", 0.9)], parents, top_n=3, token_budget=50)
+    exact = collapse_to_parents(
+        [_hit("c1", "pa", 0.9)], parents, user_labels=frozenset({"a"}), top_n=3, token_budget=50
+    )
     assert exact[0].truncated is False and exact[0].text == parents["pa"].text
 
 
@@ -338,19 +365,28 @@ def test_collapse_total_tokens_never_exceed_budget() -> None:
     parents = {f"p{i}": _parent(f"p{i}", 7 + i) for i in range(6)}
     hits = [_hit(f"c{i}", f"p{i}", 1.0 - i / 10) for i in range(6)]
     for budget in range(0, 60, 3):
-        out = collapse_to_parents(hits, parents, top_n=6, token_budget=budget)
+        out = collapse_to_parents(
+            hits, parents, user_labels=frozenset({"a"}), top_n=6, token_budget=budget
+        )
         assert sum(count_tokens(o.text) for o in out) <= budget
 
 
 def test_collapse_drops_wrong_index_version_and_tenant() -> None:
     parents = {"pa": _parent("pa", version="v2"), "pb": _parent("pb", tenant="other")}
     hits = [_hit("c1", "pa", 0.9), _hit("c2", "pb", 0.9)]
-    assert collapse_to_parents(hits, parents, top_n=3, token_budget=100) == []
+    assert (
+        collapse_to_parents(hits, parents, user_labels=frozenset({"a"}), top_n=3, token_budget=100)
+        == []
+    )
 
 
 def test_collapse_duplicate_child_ids_are_merged() -> None:
     parents = {"pa": _parent("pa")}
     out = collapse_to_parents(
-        [_hit("c1", "pa", 0.9), _hit("c1", "pa", 0.9)], parents, top_n=3, token_budget=100
+        [_hit("c1", "pa", 0.9), _hit("c1", "pa", 0.9)],
+        parents,
+        user_labels=frozenset({"a"}),
+        top_n=3,
+        token_budget=100,
     )
     assert [m.chunk_id for m in out[0].children] == ["c1"]

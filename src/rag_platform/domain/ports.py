@@ -102,8 +102,35 @@ class Embedder(Protocol):
     async def embed(self, texts: Sequence[str]) -> list[tuple[float, ...]]: ...
 
 
+class QueryEmbedder(Embedder, Protocol):
+    """An embedder that also embeds search queries (bge needs an instruction prefix there)."""
+
+    async def embed_query(self, text: str) -> tuple[float, ...]: ...
+
+
 class Reranker(Protocol):
     async def rerank(self, query: str, candidates: Sequence[ScoredChunk]) -> list[ScoredChunk]: ...
+
+
+@dataclass(frozen=True)
+class CandidateSet:
+    """Output of the one-statement hybrid search: fused children plus their parents."""
+
+    index_version: str | None
+    children: tuple[ScoredChunk, ...]  # RRF order, score = RRF score
+    parents: dict[str, ParentChunk]
+
+
+class CandidateSource(Protocol):
+    async def fetch(
+        self,
+        query: str,
+        embedding: Sequence[float],
+        *,
+        tenant_id: str,
+        user_labels: frozenset[str],
+        as_of: date,
+    ) -> CandidateSet: ...
 
 
 class IndexRepository(Protocol):
