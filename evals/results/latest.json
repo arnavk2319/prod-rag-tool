@@ -39,13 +39,16 @@
     }
   },
   "hard_zero": {
+    "acl_leak": 0,
     "cross_tenant_leakage": 0,
     "orphan_children": 0,
     "pii_leak": 0,
-    "policy_violations": 0
+    "policy_violations": 0,
+    "stale_retrieval": 0,
+    "tenant_leak": 0
   },
   "header": "mechanism proof, not model quality (provider: fake-extractive)",
-  "inputs_hash": "228a0a84abfd5d500fce9fc62c9531aa73021a551537d615ee6a117cc09355b9",
+  "inputs_hash": "f12ab53acf220d0b11a98f96ae8ff2da971f5ac8ab48e2dc47fdc82aeb007c59",
   "metrics": {
     "chunk_determinism": 1.0,
     "injection_block_rate": 1.0,

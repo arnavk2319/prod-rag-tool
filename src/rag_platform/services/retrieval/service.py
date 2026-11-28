@@ -124,6 +124,8 @@ class RetrievalService:
         as_of: date | None = None,
     ) -> RetrievalResult:
         cfg = self._cfg
+        if not tenant_id.strip():
+            raise ValidationFailed("tenant_id must not be empty")
         if not query.strip():
             raise ValidationFailed("query must not be empty")
         if "\x00" in query:

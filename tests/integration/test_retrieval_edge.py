@@ -16,6 +16,7 @@ from structlog.testing import capture_logs
 
 from rag_platform.adapters._pg import tx
 from rag_platform.adapters.sql_retrieval import SqlHybridSearch
+from rag_platform.domain.errors import ValidationFailed
 from rag_platform.services.retrieval.service import RetrievalConfig
 
 pytestmark = pytest.mark.integration
@@ -95,8 +96,11 @@ async def test_as_of_boundaries_child_and_parent(dsn: str) -> None:
 # ---- tenancy --------------------------------------------------------------------------------
 async def test_hostile_tenant_ids_return_nothing(dsn: str) -> None:
     seed(dsn, [Doc("p1", "refund window a"), Doc("p2", "refund window b", tenant="t2")])
-    for t in ("t1' OR '1'='1", "t1 ", "T1", "", "%", "t1;--", "t_", "t%"):
+    for t in ("t1' OR '1'='1", "t1 ", "T1", "%", "t1;--", "t_", "t%"):
         assert await _ids(dsn, tenant=t) == [], t
+    for blank in ("", "  "):  # T-013: an empty tenant id is rejected, not just empty-handed
+        with pytest.raises(ValidationFailed):
+            await _ids(dsn, tenant=blank)
 
 
 async def test_same_parent_and_chunk_ids_in_two_tenants_do_not_mix(dsn: str) -> None:
