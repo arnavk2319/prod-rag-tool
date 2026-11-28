@@ -14,9 +14,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from evals.lib import REPO_ROOT
+from evals.lib import REPO_ROOT, golden_dir
 from evals.metrics_retrieval import (
-    GOLD_DIR,
     TUNING_FILE,
     Corpus,
     GoldCase,
@@ -69,8 +68,8 @@ def tune(corpus: Corpus, tune_cases: Sequence[GoldCase]) -> dict[str, Any]:
 
 
 def run(root: Path) -> dict[str, Any]:
-    corpus = load_corpus(root / GOLD_DIR / "corpus.yaml")
-    cases = load_cases(root / GOLD_DIR / "smoke.yaml", corpus)
+    corpus = load_corpus(golden_dir(root) / "corpus.yaml")
+    cases = load_cases(golden_dir(root) / "smoke.yaml", corpus)
     return tune(corpus, select_split(cases, "tune"))
 
 

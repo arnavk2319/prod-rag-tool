@@ -13,8 +13,8 @@ import math
 from pathlib import Path
 from typing import Any
 
-from evals.lib import REPO_ROOT
-from evals.metrics_retrieval import GOLD_DIR, Corpus, load_corpus
+from evals.lib import REPO_ROOT, golden_dir
+from evals.metrics_retrieval import Corpus, load_corpus
 from rag_platform.adapters.fakes import FakeEmbedder
 from rag_platform.services.index_versions import GateMeasures, evaluate
 from rag_platform.services.ingest.quarantine import assess
@@ -47,7 +47,7 @@ def measure(corpus: Corpus) -> GateMeasures:
 
 
 def index_metrics(root: Path = REPO_ROOT) -> dict[str, Any]:
-    corpus = load_corpus(root / GOLD_DIR / "corpus.yaml")
+    corpus = load_corpus(golden_dir(root) / "corpus.yaml")
     m = measure(corpus)
     res = evaluate(m, expected_rows=corpus.declared_chunks)
     gap = abs(m.rows_actual - (m.rows_recorded or 0))

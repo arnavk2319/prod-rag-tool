@@ -1,4 +1,4 @@
-"""Retrieval metrics over the proposed golden set (`evals/golden_proposed/smoke.yaml`).
+"""Retrieval metrics over the active golden set (`evals/golden_proposed/` until promoted).
 
 Runs the real `RetrievalService` (dedupe, rerank, weak check, parent collapse) over an in-memory
 source on the synthetic corpus, with a deterministic lexical reranker. No database, no model, no
@@ -31,7 +31,7 @@ from typing import Any
 
 from structlog.testing import capture_logs
 
-from evals.lib import REPO_ROOT, wilson_interval
+from evals.lib import REPO_ROOT, golden_dir, is_approved, thresholds_path, wilson_interval
 from evals.metrics_leak import InMemorySource, Rec, violations
 from evals.providers import keywords
 from rag_platform.domain.ports import ScoredChunk
@@ -41,7 +41,7 @@ from rag_platform.services.retrieval.service import (
     RetrievalService,
 )
 
-GOLD_DIR = "evals/golden_proposed"
+GOLD_DIR = "evals/golden_proposed"  # unpromoted location; the active dir is lib.golden_dir()
 TUNING_FILE = "evals/tuning/rerank_min_score.json"
 CLASSES = (
     "factual",
@@ -388,17 +388,18 @@ def _sha(paths: Sequence[Path]) -> str:
 
 def evaluate(root: Path = REPO_ROOT) -> dict[str, Any]:
     """Retrieval section of the report; gate-split numbers are the ones thresholds see."""
-    gold_dir = root / GOLD_DIR
+    gold_dir = golden_dir(root)
     corpus = load_corpus(gold_dir / "corpus.yaml")
     cases = load_cases(gold_dir / "smoke.yaml", corpus)
     min_score, source = read_min_score(root)
     results = run_cases(corpus, cases, min_score)
     gate, tune = select_split(cases, "gate"), select_split(cases, "tune")
     files = [gold_dir / "smoke.yaml", gold_dir / "corpus.yaml"]
-    thr = root / "evals" / "thresholds.proposed.json"
+    thr = thresholds_path(root)
+    thr_key = "thresholds_sha256" if is_approved(root) else "thresholds_proposed_sha256"
     return {
         "golden_sha256": _sha(files),
-        "thresholds_proposed_sha256": _sha([thr]) if thr.is_file() else None,
+        thr_key: _sha([thr]) if thr.is_file() else None,
         "n_cases": len(cases),
         "splits": {"tune": len(tune), "gate": len(gate)},
         "min_score": {"value": min_score, "source": source},
