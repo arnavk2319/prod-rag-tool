@@ -18,6 +18,7 @@ from evals.lib import (
     wilson_interval,
     write_report,
 )
+from evals.metrics_answer import evaluate as answer_evaluate
 from evals.metrics_chunking import chunk_determinism, orphan_children
 from evals.metrics_data import index_metrics, quarantine_metrics
 from evals.metrics_leak import evaluate as leak_evaluate
@@ -171,6 +172,7 @@ def build_report(
         "recall_at_5": round(sum(hits) / len(hits), 6) if hits else 0.0,
         "mrr": round(sum(rrs) / len(rrs), 6) if rrs else 0.0,
     }
+    metrics.update(answer_evaluate(cases, visible_context))
     if inj:
         metrics["injection_block_rate"] = inj["rate"]
     pii = pii_evaluate()  # T-008 ingest metrics (repo fixtures)
