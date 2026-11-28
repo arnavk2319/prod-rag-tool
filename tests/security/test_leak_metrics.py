@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from evals import check, metrics_leak, run
 from evals.lib import REPO_ROOT
+from tests.evals_paths import write_legacy_thresholds
 
 KEYS = ("acl_leak", "tenant_leak", "stale_retrieval")
 
@@ -20,7 +21,7 @@ def env(tmp_path: Path) -> Path:
     (tmp_path / "evals" / "suites").mkdir(parents=True)
     (tmp_path / "evals" / "results").mkdir()
     shutil.copy(REPO_ROOT / "evals/suites/smoke.jsonl", tmp_path / "evals/suites/smoke.jsonl")
-    shutil.copy(REPO_ROOT / "evals/thresholds.json", tmp_path / "evals/thresholds.json")
+    write_legacy_thresholds(tmp_path)
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "a.py").write_text("x = 1\n")
     return tmp_path

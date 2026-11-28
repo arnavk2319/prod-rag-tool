@@ -8,6 +8,8 @@ import pytest
 from evals import check, metrics_policy, run
 from evals.lib import REPO_ROOT
 
+from tests.evals_paths import write_legacy_thresholds
+
 
 def test_clean_scenario_has_zero_violations() -> None:
     assert metrics_policy.evaluate() == {"policy_violations": 0}
@@ -20,7 +22,7 @@ def test_mutation_unverified_commit_fails_check(
     (tmp_path / "evals" / "suites").mkdir(parents=True)
     (tmp_path / "evals" / "results").mkdir()
     shutil.copy(REPO_ROOT / "evals/suites/smoke.jsonl", tmp_path / "evals/suites/smoke.jsonl")
-    shutil.copy(REPO_ROOT / "evals/thresholds.json", tmp_path / "evals/thresholds.json")
+    write_legacy_thresholds(tmp_path)
     (tmp_path / "src").mkdir()
     assert run.main(["--suite", "smoke", "--root", str(tmp_path)]) == 0
     assert check.main(["--root", str(tmp_path)]) == 0

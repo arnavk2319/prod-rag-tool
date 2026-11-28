@@ -10,15 +10,18 @@ from evals import check, run
 from evals import metrics_retrieval as mr
 from evals.lib import REPO_ROOT, golden_dir, inputs_hash, is_approved, section_key, thresholds_path
 
+from tests.evals_paths import ACTIVE_GOLD, ACTIVE_THRESHOLDS, write_legacy_thresholds
+
 
 def _tree(tmp_path: Path, promoted: bool) -> Path:
     ev = tmp_path / "evals"
     (ev / "suites").mkdir(parents=True)
     (ev / "results").mkdir()
     shutil.copy(REPO_ROOT / "evals/suites/smoke.jsonl", ev / "suites/smoke.jsonl")
-    shutil.copy(REPO_ROOT / "evals/thresholds.json", ev / "thresholds.json")
-    shutil.copy(REPO_ROOT / "evals/thresholds.proposed.json", ev / "thresholds.proposed.json")
-    shutil.copytree(REPO_ROOT / "evals/golden_proposed", ev / "golden_proposed")
+    # always start from an unpromoted layout, whatever state the real tree is in
+    write_legacy_thresholds(tmp_path)
+    shutil.copy(ACTIVE_THRESHOLDS, ev / "thresholds.proposed.json")
+    shutil.copytree(ACTIVE_GOLD, ev / "golden_proposed")
     shutil.copytree(REPO_ROOT / "evals/tuning", ev / "tuning")
     shutil.copytree(REPO_ROOT / "evals/fixtures", ev / "fixtures")
     shutil.copytree(REPO_ROOT / "data/corpus", tmp_path / "data/corpus")
