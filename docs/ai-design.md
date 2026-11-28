@@ -37,3 +37,12 @@ Documented limits: a tenantless application session can write system (NULL tenan
 - Wordpiece truncation: bge-small and the MiniLM reranker cut input silently at 512 wordpieces. Children now cap at 350 regex tokens (plus the heading path in `embed_text`); even at the 20-30% higher wordpiece ratio that is about 455 wordpieces, so no cut is expected, but this is an estimate and has not been measured with the real tokenizer (models are not cached offline in CI). Parents are never embedded. The fastembed adapters still log one `embed_input_may_truncate` warning per call (counts only, no text) when an estimate (1.3 x regex tokens) exceeds 512.
 - The final chunk is rebalanced so it holds at least 10% new tokens when a window end within the child bounds (200-350) allows it; otherwise it may be mostly overlap.
 - Fastembed env: `FASTEMBED_CACHE_PATH` (model cache dir) and `FASTEMBED_THREADS` (ONNX thread cap, positive integer; unset means fastembed default).
+
+## LLM wrapper (`rag_platform.llm`)
+
+- One module calls a model: an httpx client against Ollama's OpenAI-compatible `/v1/chat/completions`. No OpenAI or Anthropic SDK is installed; a test checks imports and the lockfile.
+- `config/models.yaml` (JSON, so no YAML parser is needed) holds the ordered chain: name, model tag, base URL, connect and total timeouts, output token limit, `num_ctx`, `enabled`, and per-1k-token USD prices (0 for local models). Call sites carry no ids or timeouts.
+- Failure handling per model: unreachable models are health-checked (`/api/tags`, cached 15 s) and skipped; one jittered retry on connect errors, 5xx and 429, none on timeouts; breaker opens after 5 consecutive failures and admits one probe after 30 s.
+- Output is validated against `GenerationOutput` (`answer`, `claims[text, chunk_ids, quote]`, `abstain`). Requests send `response_format` with the JSON schema (Ollama constrained output) when `json_schema` is true for the model; the pinned Ollama build is not yet known, so the first real run in the model-lineup ticket confirms support, and setting it to false falls back to `json_object`. Invalid output gets one repair call carrying only field paths and error types, never document text.
+- Each call logs model, outcome, latency, tokens in and out, and USD; prompts and answers are never logged.
+- `LLM_MOCK=true` swaps every model for a deterministic offline provider; unit tests never open an IP socket (a test fixture blocks it).

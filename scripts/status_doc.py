@@ -206,7 +206,9 @@ def block_built(root: Path) -> str:
         names = [
             m.strip()
             for m in re.findall(
-                r"^\s*-?\s*(?:id|model|name):\s*(.+)$", models.read_text(encoding="utf-8"), re.M
+                r"^\s*-?\s*\"?(?:id|model|name)\"?:\s*\"?([^\",]+)",
+                models.read_text(encoding="utf-8"),
+                re.M,
             )
         ]
         L.append(
