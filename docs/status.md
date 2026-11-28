@@ -282,7 +282,9 @@ Suite `smoke`, served model `fake-extractive`. mechanism proof, not model qualit
 | Metric | Value | Threshold | Result |
 | --- | --- | --- | --- |
 | chunk_determinism | 1.0 | >= 1.0 | pass |
+| citation_validity | 1.0 | >= 0.98 | pass |
 | injection_block_rate | 1.0 | none set | n/a |
+| lexical_groundedness | 1.0 | >= 0.95 | pass |
 | mrr | 1.0 | >= 0.7 | pass |
 | pii_recall | 1.0 | >= 0.98 | pass |
 | recall_at_5 | 1.0 | >= 0.85 | pass |
