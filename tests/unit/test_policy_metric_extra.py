@@ -13,6 +13,7 @@ from evals.lib import REPO_ROOT
 
 from rag_platform.adapters.policy_fakes import FakePolicyRepository
 from rag_platform.domain.policy import PipelinePolicy, PolicyStatus, policy_hash
+from tests.evals_paths import write_legacy_thresholds
 from tests.unit.test_policy_gate import draft
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
@@ -88,7 +89,7 @@ def _root(tmp_path: Path) -> Path:
     (tmp_path / "evals" / "suites").mkdir(parents=True)
     (tmp_path / "evals" / "results").mkdir()
     shutil.copy(REPO_ROOT / "evals/suites/smoke.jsonl", tmp_path / "evals/suites/smoke.jsonl")
-    shutil.copy(REPO_ROOT / "evals/thresholds.json", tmp_path / "evals/thresholds.json")
+    write_legacy_thresholds(tmp_path)
     (tmp_path / "src").mkdir()
     return tmp_path
 

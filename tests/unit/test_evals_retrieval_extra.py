@@ -9,10 +9,13 @@ from typing import Any
 import pytest
 from evals import check, run, tune_rerank
 from evals import metrics_retrieval as mr
-from evals.lib import REPO_ROOT, inputs_hash, wilson_interval
+from evals.lib import REPO_ROOT, inputs_hash, is_approved, section_key, wilson_interval
 from evals.metrics_leak import InMemorySource
 
-GOLD = REPO_ROOT / mr.GOLD_DIR
+from tests.evals_paths import ACTIVE_GOLD, ACTIVE_THRESHOLDS
+
+GOLD = ACTIVE_GOLD
+TMP_GOLD = "evals/golden_proposed"  # a throwaway root has no APPROVED marker
 REQUIRED = {
     "id", "class", "tenant", "role", "question", "gold_chunks",
     "must_contain", "must_not_contain", "split",
@@ -105,8 +108,8 @@ def test_inmemory_source_rejects_unknown_predicate(corpus: mr.Corpus) -> None:
 
 def test_empty_tune_split_fails_loudly(tmp_path: Path) -> None:
     root = tmp_path / "r"
-    shutil.copytree(GOLD, root / mr.GOLD_DIR)
-    p = root / mr.GOLD_DIR / "smoke.yaml"
+    shutil.copytree(GOLD, root / TMP_GOLD)
+    p = root / TMP_GOLD / "smoke.yaml"
     data = json.loads(p.read_text())
     data["cases"] = [c for c in data["cases"] if c["split"] != "tune"]
     p.write_text(json.dumps(data))
@@ -116,60 +119,62 @@ def test_empty_tune_split_fails_loudly(tmp_path: Path) -> None:
 
 def _report_and_thr() -> tuple[dict[str, Any], dict[str, Any]]:
     report = json.loads((REPO_ROOT / "evals/results/latest.json").read_text())
-    thr = json.loads((REPO_ROOT / "evals/thresholds.proposed.json").read_text())
+    thr = json.loads(ACTIVE_THRESHOLDS.read_text())
     return report, thr
 
 
 def test_check_proposed_hard_zero_nonzero_fails() -> None:
     report, thr = _report_and_thr()
     bad = copy.deepcopy(report)
-    bad["proposed"]["metrics"]["acl_leak"] = 1
-    assert any("acl_leak" in e for e in check.check_proposed(bad, thr))
+    bad[section_key()]["metrics"]["acl_leak"] = 1
+    assert any("acl_leak" in e for e in check.check_proposed(bad, thr, section_key()))
 
 
 def test_check_proposed_each_retrieval_gate_below_threshold_fails() -> None:
     report, thr = _report_and_thr()
     for name, limit in thr["retrieval"].items():
         bad = copy.deepcopy(report)
-        bad["proposed"]["metrics"][name] = limit - 0.01
-        assert any(name in e for e in check.check_proposed(bad, thr)), name
+        bad[section_key()]["metrics"][name] = limit - 0.01
+        assert any(name in e for e in check.check_proposed(bad, thr, section_key())), name
 
 
 def test_check_proposed_skips_only_pending() -> None:
     report, thr = _report_and_thr()
     pending = set(thr["_pending_metrics"])
-    assert pending and not (pending & set(report["proposed"]["metrics"]))
+    assert pending and not (pending & set(report[section_key()]["metrics"]))
     # a non-pending thresholded metric that is missing is an error
     bad = copy.deepcopy(report)
-    del bad["proposed"]["metrics"]["mrr"]
-    assert any("mrr" in e for e in check.check_proposed(bad, thr))
+    del bad[section_key()]["metrics"]["mrr"]
+    assert any("mrr" in e for e in check.check_proposed(bad, thr, section_key()))
     # un-listing a pending metric makes its absence an error
     thr2 = copy.deepcopy(thr)
     thr2["_pending_metrics"] = [m for m in thr["_pending_metrics"] if m != "citation_validity"]
-    assert any("citation_validity" in e for e in check.check_proposed(report, thr2))
+    assert any("citation_validity" in e for e in check.check_proposed(report, thr2, section_key()))
 
 
 def test_proposed_never_replaces_approved_thresholds(tmp_path: Path) -> None:
-    before = (REPO_ROOT / "evals/thresholds.json").read_bytes()
-    assert check.main(["--proposed"]) == 0
+    thr_file = REPO_ROOT / "evals/thresholds.json"
+    before = thr_file.read_bytes()
+    assert check.main(["--proposed", "--thresholds", str(ACTIVE_THRESHOLDS)]) == 0
     assert check.main([]) == 0
-    assert (REPO_ROOT / "evals/thresholds.json").read_bytes() == before
+    assert thr_file.read_bytes() == before
     approved = json.loads(before)
-    assert "_pending_metrics" not in approved
-    # approved mode does not read the proposed section: removing it changes nothing
-    report = json.loads((REPO_ROOT / "evals/results/latest.json").read_text())
-    stripped = {k: v for k, v in report.items() if k != "proposed"}
-    assert check.check_thresholds(stripped["metrics"], approved, stripped["suite"]) == (
-        check.check_thresholds(report["metrics"], approved, report["suite"])
-    )
+    if not is_approved():
+        assert "_pending_metrics" not in approved
+        # the legacy table ignores the proposed section: removing it changes nothing
+        report = json.loads((REPO_ROOT / "evals/results/latest.json").read_text())
+        stripped = {k: v for k, v in report.items() if k != section_key()}
+        assert check.check_thresholds(stripped["metrics"], approved, stripped["suite"]) == (
+            check.check_thresholds(report["metrics"], approved, report["suite"])
+        )
 
 
 def test_golden_hash_changes_when_a_case_changes(tmp_path: Path) -> None:
     root = tmp_path / "r"
-    shutil.copytree(GOLD, root / mr.GOLD_DIR)
-    shutil.copy(REPO_ROOT / "evals/thresholds.proposed.json", root / "evals")
-    h0, inputs0 = mr._sha([root / mr.GOLD_DIR / "smoke.yaml"]), inputs_hash(root)
-    p = root / mr.GOLD_DIR / "smoke.yaml"
+    shutil.copytree(GOLD, root / TMP_GOLD)
+    shutil.copy(ACTIVE_THRESHOLDS, root / "evals/thresholds.proposed.json")
+    h0, inputs0 = mr._sha([root / TMP_GOLD / "smoke.yaml"]), inputs_hash(root)
+    p = root / TMP_GOLD / "smoke.yaml"
     data = json.loads(p.read_text())
     data["cases"][0]["question"] += " changed"
     p.write_text(json.dumps(data, sort_keys=True, indent=1))
@@ -182,4 +187,4 @@ def test_two_runs_are_byte_identical(tmp_path: Path) -> None:
     assert run.main(["--suite", "smoke", "--out", str(a)]) == 0
     assert run.main(["--suite", "smoke", "--out", str(b)]) == 0
     assert a.read_bytes() == b.read_bytes()
-    assert "proposed" in json.loads(a.read_text())
+    assert section_key() in json.loads(a.read_text())
