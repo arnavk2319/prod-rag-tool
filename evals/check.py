@@ -73,11 +73,20 @@ def check_thresholds(
     return errs
 
 
+def _is_zero(v: Any) -> bool:
+    return type(v) in (int, float) and v == 0
+
+
+LEAK_METRICS = ("acl_leak", "tenant_leak", "stale_retrieval")
+
+
 def check_hard_zero(report: dict[str, Any]) -> list[str]:
     hz = report.get("hard_zero")
     if not isinstance(hz, dict) or "cross_tenant_leakage" not in hz:
         return ["hard-zero section missing (cross_tenant_leakage must be reported)"]
-    return [f"hard-zero {k} = {v}" for k, v in sorted(hz.items()) if v != 0]
+    errs = [f"hard-zero {k} must be reported (T-013)" for k in LEAK_METRICS if k not in hz]
+    # strict: only a real int/float equal to 0 passes (bool, str, None, NaN all fail)
+    return errs + [f"hard-zero {k} = {v!r}" for k, v in sorted(hz.items()) if not _is_zero(v)]
 
 
 def check_stale(report: dict[str, Any], root: Path) -> list[str]:

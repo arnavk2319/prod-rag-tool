@@ -8,6 +8,8 @@ import psycopg
 from psycopg import sql
 from psycopg.rows import dict_row
 
+from rag_platform.domain.errors import ValidationFailed
+
 SET_TENANT = "SELECT set_config('app.tenant_id', %s, true)"
 
 
@@ -19,7 +21,13 @@ def normalize_dsn(dsn: str) -> str:
 async def tx(
     dsn: str, *, role: str | None = "rag_app", tenant_id: str | None = None
 ) -> AsyncIterator[psycopg.AsyncConnection[dict[str, Any]]]:
-    """Commits on success, rolls back on any exception. `role` is configuration, never input."""
+    """Commits on success, rolls back on any exception. `role` is configuration, never input.
+
+    `tenant_id=None` sets no tenant (RLS then shows nothing); an empty or blank tenant id is
+    rejected with ValidationFailed because '' is not a tenant and must never reach the GUC.
+    """
+    if tenant_id is not None and not tenant_id.strip():
+        raise ValidationFailed("tenant_id must not be empty")
     async with await psycopg.AsyncConnection.connect(
         normalize_dsn(dsn), row_factory=dict_row
     ) as conn:
