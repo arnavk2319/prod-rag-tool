@@ -38,7 +38,13 @@ def test_snapshot_change_vs_head_is_additive_only() -> None:
     for name, schema in old.items():
         new = SCHEMAS[name]
         if "properties" not in schema:
-            assert new == schema, name
+            if "enum" in schema:  # a new enum value is additive (ServiceStatus.not_started)
+                assert set(schema["enum"]) <= set(new["enum"]), name
+                assert {k: v for k, v in new.items() if k != "enum"} == {
+                    k: v for k, v in schema.items() if k != "enum"
+                }, name
+            else:
+                assert new == schema, name
             continue
         assert set(schema["properties"]) <= set(new["properties"]), name
         assert set(new.get("required", [])) <= set(schema.get("required", [])), name

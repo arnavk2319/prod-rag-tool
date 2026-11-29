@@ -19,10 +19,12 @@ from .schema_validator import validate
 SNAPSHOT = snap.SNAPSHOT
 OPS = snap.operations()
 ERROR_ENVELOPE = {"$ref": "#/components/schemas/ErrorEnvelope"}
-# Implemented by T-023 (need a database); every other operation is still a 501 stub.
+# Implemented by T-023 and T-027 (need a database); every other operation is still a 501 stub.
 REAL_OPS = {
     "login", "get_me", "create_chat", "list_chats", "get_chat", "get_message_trace",
     "list_documents", "get_document", "get_trace",
+    "list_index_versions", "commit_index_version", "rollback_index_version",
+    "get_flag", "put_flag", "list_audit", "verify_audit", "get_system_health",
 }  # fmt: skip
 STUB_OPS = [
     (m, p, o)
@@ -256,7 +258,7 @@ def test_colon_path_stubs_are_routed() -> None:
 
 
 def test_stub_echoes_valid_request_id() -> None:
-    resp = _client().get("/v1/admin/flags/x", headers={"X-Request-ID": "req-12345678"})
+    resp = _client().get("/v1/admin/registry/pointers", headers={"X-Request-ID": "req-12345678"})
     assert resp.status_code == 501
     assert resp.headers["X-Request-ID"] == "req-12345678"
     assert resp.json()["error"]["request_id"] == "req-12345678"

@@ -5,6 +5,15 @@
   },
   "gate_passed": true,
   "parent": "idx_2",
+  "policy": {
+    "change_kind": "corpus_only",
+    "change_reason": "new documents",
+    "chunker_version": "c1",
+    "embedder": "hash",
+    "mlflow_synced": true,
+    "policy_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "status": "committed"
+  },
   "status": "rolled_back",
   "version": "idx_3"
 }

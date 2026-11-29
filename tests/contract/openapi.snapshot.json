@@ -777,6 +777,16 @@
             ],
             "title": "Parent"
           },
+          "policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PolicySummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "status": {
             "$ref": "#/components/schemas/IndexVersionStatus"
           },
@@ -1070,6 +1080,50 @@
         "title": "MessageCreate",
         "type": "object"
       },
+      "PolicySummary": {
+        "description": "Pipeline policy of an index version (ADR-0006); read from Postgres, no document content.",
+        "properties": {
+          "change_kind": {
+            "title": "Change Kind",
+            "type": "string"
+          },
+          "change_reason": {
+            "title": "Change Reason",
+            "type": "string"
+          },
+          "chunker_version": {
+            "title": "Chunker Version",
+            "type": "string"
+          },
+          "embedder": {
+            "title": "Embedder",
+            "type": "string"
+          },
+          "mlflow_synced": {
+            "title": "Mlflow Synced",
+            "type": "boolean"
+          },
+          "policy_hash": {
+            "title": "Policy Hash",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "change_kind",
+          "change_reason",
+          "embedder",
+          "chunker_version",
+          "status",
+          "policy_hash",
+          "mlflow_synced"
+        ],
+        "title": "PolicySummary",
+        "type": "object"
+      },
       "QuarantineItem": {
         "properties": {
           "created_at": {
@@ -1269,7 +1323,8 @@
         "enum": [
           "ok",
           "degraded",
-          "down"
+          "down",
+          "not_started"
         ],
         "title": "ServiceStatus",
         "type": "string"
@@ -2261,6 +2316,7 @@
     },
     "/v1/admin/audit": {
       "get": {
+        "description": "Newest first; a tenant sees only its own rows (RLS).",
         "operationId": "list_audit",
         "parameters": [
           {
@@ -2535,6 +2591,7 @@
     },
     "/v1/admin/audit:verify": {
       "post": {
+        "description": "Recompute the whole chain on the owner connection; reports counts and the first bad id.",
         "operationId": "verify_audit",
         "parameters": [
           {
@@ -3558,6 +3615,7 @@
     },
     "/v1/admin/index/versions/{version}/commit": {
       "post": {
+        "description": "Gate, then one atomic alias swap (IndexVersionService). A failed gate is a 409 and the\nalias is untouched; the rejection is still audited.",
         "operationId": "commit_index_version",
         "parameters": [
           {
@@ -3808,6 +3866,7 @@
     },
     "/v1/admin/index/versions/{version}/rollback": {
       "post": {
+        "description": "Roll the live alias back to its parent. `version` must be that parent (409 otherwise), so\na stale console cannot roll back to a version it did not intend.",
         "operationId": "rollback_index_version",
         "parameters": [
           {
