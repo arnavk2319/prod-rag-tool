@@ -34,10 +34,11 @@ describe('Console shell tabs', () => {
     expect(tabs).toEqual(['Chat', 'Documents', 'Traces']);
   });
 
-  it('redirects a viewer away from an admin route', async () => {
+  it('shows not-found, not the page, for a viewer on an admin route', async () => {
     server.use(meWith(['viewer']));
     renderApp('/system');
-    expect(await screen.findByRole('heading', { name: 'Chat' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Not found' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'System' })).toBeNull();
   });
 
   it('supports arrow, Home and End keys and keeps one tab in the Tab order', async () => {

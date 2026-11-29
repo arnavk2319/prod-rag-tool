@@ -202,3 +202,106 @@ export function useQuarantineAction() {
     },
   });
 }
+
+/* traces */
+
+export type TraceSummary = components['schemas']['TraceSummary'];
+export type IndexVersion = components['schemas']['IndexVersion'];
+export type ServiceHealth = components['schemas']['ServiceHealth'];
+
+export function useTraces() {
+  return useQuery({
+    queryKey: ['traces'],
+    queryFn: () => unwrap(api.GET('/v1/traces', { params: { query: { limit: 50 } } })),
+    retry: false,
+  });
+}
+
+export function useTraceById(traceId: string | null) {
+  return useQuery({
+    queryKey: ['trace-by-id', traceId],
+    enabled: !!traceId,
+    queryFn: () => unwrap(api.GET('/v1/traces/{trace_id}', { params: { path: { trace_id: traceId! } } })),
+    retry: false,
+  });
+}
+
+/* admin: index versions */
+
+export function useIndexVersions(enabled: boolean) {
+  return useQuery({
+    queryKey: ['index-versions'],
+    enabled,
+    queryFn: () => unwrap(api.GET('/v1/admin/index/versions')),
+    retry: false,
+  });
+}
+
+export type IndexAction = 'stage' | 'commit' | 'rollback';
+
+export function useIndexAction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ version, action }: { version: string; action: IndexAction }) => {
+      const params = { params: { path: { version } } };
+      if (action === 'stage') return unwrap(api.POST('/v1/admin/index/versions/{version}/stage', params));
+      if (action === 'commit') return unwrap(api.POST('/v1/admin/index/versions/{version}/commit', params));
+      return unwrap(api.POST('/v1/admin/index/versions/{version}/rollback', params));
+    },
+    onSettled: () => void qc.invalidateQueries({ queryKey: ['index-versions'] }),
+  });
+}
+
+/* admin: system */
+
+export function useSystemHealth(enabled: boolean) {
+  return useQuery({
+    queryKey: ['system-health'],
+    enabled,
+    queryFn: () => unwrap(api.GET('/v1/admin/system/health')),
+    refetchInterval: 15_000,
+    retry: false,
+  });
+}
+
+export const KILL_SWITCH = 'generation_enabled';
+
+export function useFlag(key: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['flag', key],
+    enabled,
+    queryFn: () => unwrap(api.GET('/v1/admin/flags/{key}', { params: { path: { key } } })),
+    retry: false,
+  });
+}
+
+export function usePutFlag(key: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (value: boolean) =>
+      unwrap(api.PUT('/v1/admin/flags/{key}', { params: { path: { key } }, body: { value } })),
+    onSuccess: (flag) => qc.setQueryData(['flag', key], flag),
+  });
+}
+
+export function useRegistryPointers(enabled: boolean) {
+  return useQuery({
+    queryKey: ['registry-pointers'],
+    enabled,
+    queryFn: () => unwrap(api.GET('/v1/admin/registry/pointers')),
+    retry: false,
+  });
+}
+
+export function usePutRegistryPointers() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (pointers: components['schemas']['RegistryPointer'][]) =>
+      unwrap(api.PUT('/v1/admin/registry/pointers', { body: { pointers } })),
+    onSuccess: (res) => qc.setQueryData(['registry-pointers'], res),
+  });
+}
+
+export function useAuditVerify() {
+  return useMutation({ mutationFn: () => unwrap(api.POST('/v1/admin/audit:verify')) });
+}
