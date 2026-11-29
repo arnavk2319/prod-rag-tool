@@ -168,6 +168,7 @@ Registered architecture decision records (ADRs) in `docs/decisions/`:
 | `ADR-0006-pipeline-policy-gate.md` | ADR-0006 Pipeline policy gate |
 | `ADR-0007-web-dependencies.md` | ADR-0007 Web console dependencies |
 | `ADR-0008-upload-ingest-api.md` | ADR-0008: Upload and ingest-status API (T-026) |
+| `ADR-0009-mlflow-prompt-registry.md` | ADR-0009: MLflow prompt registry and eval run logging (T-028) |
 <!-- generated:adrs end -->
 
 ## 4. Decisions

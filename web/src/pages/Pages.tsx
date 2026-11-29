@@ -1,47 +1,43 @@
-import { Navigate, useOutletContext } from 'react-router';
-import { useDrawer } from '../components/DrawerContext';
+import { Link, useOutletContext } from 'react-router';
+import type { ReactNode } from 'react';
+import { IndexVersionsPage } from './IndexVersions';
+import { SystemPage } from './System';
+import { TracesPage } from './Traces';
 
 interface ShellContext {
   admin: boolean;
   meLoading: boolean;
 }
 
-function Placeholder({ title, note }: { title: string; note: string }) {
+export function NotFound() {
   return (
-    <section className="rounded-console border border-hairline bg-panel p-5">
-      <h1 className="mb-2 text-xl font-semibold">{title}</h1>
-      <p className="text-ink-muted">{note}</p>
+    <section aria-labelledby="nf-heading" className="rounded-console border border-hairline bg-panel p-5">
+      <h1 id="nf-heading" className="mb-2 text-xl font-semibold">
+        Not found
+      </h1>
+      <p className="mb-3 text-ink-muted">This page does not exist, or your role cannot open it.</p>
+      <Link to="/chat" className="text-accent underline">
+        Back to Chat
+      </Link>
     </section>
   );
 }
 
-export function ChatPage() {
-  const { openDrawer } = useDrawer();
-  return (
-    <>
-      <Placeholder title="Chat" note="The chat screen arrives in T-029." />
-      <button
-        type="button"
-        className="mt-3 rounded-console-sm border border-edge bg-panel px-3 py-1.5"
-        onClick={() => openDrawer('Source', <p>Source passages appear here.</p>)}
-      >
-        Open drawer
-      </button>
-    </>
-  );
-}
-
-export const DocumentsPage = () => <Placeholder title="Documents" note="The documents screen arrives in T-029." />;
-export const TracesPage = () => <Placeholder title="Traces" note="The traces screen arrives in T-030." />;
-
-function AdminOnly({ title, note }: { title: string; note: string }) {
+/** Mounts its page only for admins, so non-admins never render it or call its endpoints. */
+function AdminOnly({ children }: { children: ReactNode }) {
   const { admin, meLoading } = useOutletContext<ShellContext>();
-  if (meLoading) return <p className="text-ink-muted">Loading&hellip;</p>;
-  if (!admin) return <Navigate to="/chat" replace />;
-  return <Placeholder title={title} note={note} />;
+  if (meLoading) return <p role="status">Loading&hellip;</p>;
+  return admin ? children : <NotFound />;
 }
 
-export const IndexVersionsPage = () => (
-  <AdminOnly title="Index versions" note="The index versions screen arrives in T-030." />
+export const AdminIndexVersions = () => (
+  <AdminOnly>
+    <IndexVersionsPage />
+  </AdminOnly>
 );
-export const SystemPage = () => <AdminOnly title="System" note="The system screen arrives in T-030." />;
+export const AdminSystem = () => (
+  <AdminOnly>
+    <SystemPage />
+  </AdminOnly>
+);
+export { TracesPage };

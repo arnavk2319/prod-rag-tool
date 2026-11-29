@@ -7,6 +7,7 @@ from fastapi import Depends, Header, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from rag_platform.api.limits_deps import enforce_rate_limit
 from rag_platform.api.schemas import ErrorEnvelope
 from rag_platform.api.security import route_guard
 
@@ -79,6 +80,7 @@ def spec(
     status: int = 200,
     auth: bool = True,
     idempotent: bool = False,
+    rate_limited: bool = False,
 ) -> dict[str, Any]:
     """Keyword arguments for a route decorator; see ADR-0004."""
     responses = error_responses()
@@ -86,6 +88,8 @@ def spec(
     deps: list[Any] = [Depends(x_request_id_header)]
     if auth:
         deps.append(Depends(route_guard(operation_id)))
+    if rate_limited:  # after the role check: only authenticated callers spend bucket tokens
+        deps.append(Depends(enforce_rate_limit))
     if idempotent:
         deps.append(Depends(idempotency_key_header))
     return {

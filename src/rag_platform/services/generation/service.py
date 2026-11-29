@@ -18,7 +18,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any, Literal, Protocol
 
@@ -64,6 +64,7 @@ from rag_platform.services.generation.verifier import (
     collapse_ws,
     verify,
 )
+from rag_platform.services.registry import PointerCache
 from rag_platform.services.retrieval.service import RetrievalResult, Source
 from rag_platform.trace_settings import TraceSettings, get_trace_settings
 
@@ -131,6 +132,7 @@ class _Ctx:
 
     stages: dict[str, int] = field(default_factory=dict)
     res: RetrievalResult | None = None
+    registry_prompt: str | None = None  # champion pointer from Postgres (ADR-0009)
 
 
 def _ms(t0: float) -> int:
@@ -190,7 +192,9 @@ class GenerationService:
         profile: PromptProfile | None = None,
         traces: TraceWriter | None = None,
         trace_settings: TraceSettings | None = None,
+        pointers: PointerCache | None = None,
     ) -> None:
+        self._pointers = pointers
         self._trace_settings = trace_settings
         self._traces = traces
         self._retriever = retriever
@@ -213,6 +217,45 @@ class GenerationService:
             index_version=res.index_version if res else None,
             embedding_model=policy[1],
             chain=self._client.chain.version,
+        )
+
+    def cache_versions(self) -> tuple[str, str]:
+        """(prompt version, chain version): parts of the answer-cache key."""
+        return self._template.reported_version, self._client.chain.version
+
+    async def trace_cache_hit(
+        self,
+        *,
+        trace_id: str | None,
+        message_id: str,
+        tenant_id: str,
+        outcome: str,
+        versions: dict[str, Any],
+        served_model: str | None,
+        latency_ms: int,
+    ) -> None:
+        """The trace row of a request answered from the cache: no retrieval, no model call."""
+        tid = clean_trace_id(
+            trace_id or str(structlog.contextvars.get_contextvars().get("trace_id") or "")
+        )
+        await self._write_trace(
+            TraceRecord(
+                trace_id=tid,
+                message_id=message_id,
+                tenant_id=tenant_id,
+                outcome=outcome,
+                cache="hit",
+                versions=versions,
+                llm={
+                    "served_model": served_model or "none",
+                    "attempts": [],
+                    "fallbacks": [],
+                    "mode": "none",
+                    "reason": "cache_hit",
+                },
+                tokens={"in": 0, "out": 0, "usd": 0.0},
+                latency_ms={"total": latency_ms},
+            )
         )
 
     async def _policy(self, index_version: str | None) -> tuple[str | None, str | None]:
@@ -279,6 +322,7 @@ class GenerationService:
             versions={
                 "index": v.index_version if v else (res.index_version if res else None),
                 "prompt": v.prompt if v else self._template.reported_version,
+                "registry_prompt": ctx.registry_prompt,
                 "chain": v.chain if v else self._client.chain.version,
                 "embedding_model": v.embedding_model if v else None,
                 "policy_hash": v.policy_hash if v else None,
@@ -330,22 +374,29 @@ class GenerationService:
         retrieval_only: bool | None = None,
         trace_id: str | None = None,
         message_id: str | None = None,
+        cache_status: str = "bypass",
     ) -> GenerationResponse:
         """Run one request and write its trace (row + one log line) whatever the outcome."""
         tid = clean_trace_id(
             trace_id or str(structlog.contextvars.get_contextvars().get("trace_id") or "")
         )
         ctx, t0 = _Ctx(), time.perf_counter()
+        if self._pointers is not None:
+            ctx.registry_prompt = await self._pointers.get(self._template.name)  # never raises
         try:
             resp = await self._run(
                 question, tenant_id, user_labels, history, as_of, retrieval_only, ctx
             )
         except Exception as e:
-            rec = self._record(tid, message_id, tenant_id, None, ctx, _ms(t0))
+            rec = replace(
+                self._record(tid, message_id, tenant_id, None, ctx, _ms(t0)), cache=cache_status
+            )
             log.error("generation", trace_id=tid, outcome="error", error=type(e).__name__)
             await self._write_trace(rec)
             raise
-        rec = self._record(tid, message_id, tenant_id, resp, ctx, _ms(t0))
+        rec = replace(
+            self._record(tid, message_id, tenant_id, resp, ctx, _ms(t0)), cache=cache_status
+        )
         log.info(
             "generation",
             trace_id=tid,
