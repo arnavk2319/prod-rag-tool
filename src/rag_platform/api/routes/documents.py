@@ -12,6 +12,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 
+from rag_platform.adapters import sql_access
 from rag_platform.adapters import sql_upload_access as access
 from rag_platform.adapters.redis_job_queue import RedisJobQueue
 from rag_platform.adapters.sql_document_repository import SqlDocumentRepository
@@ -29,6 +30,7 @@ from rag_platform.api.schemas import (
     DocumentStatus,
     Job,
     JobState,
+    Span,
 )
 from rag_platform.api.security import TenantContext, tenant_session
 from rag_platform.auth.rbac import ADMIN, allows
@@ -219,8 +221,24 @@ async def delete_document(id: str, request: Request) -> JSONResponse:
     "/documents/{id}/chunks/{chunk_id}",
     **spec("get_chunk", Chunk, summary="Get a chunk for the source pane"),
 )
-async def get_chunk(id: str, chunk_id: str, request: Request) -> JSONResponse:
-    return not_implemented(request)
+async def get_chunk(id: str, chunk_id: str, ctx: Ctx) -> Chunk:
+    # ACL and tenant are part of the query: hidden, other-tenant and missing chunks all 404.
+    row = await sql_access.get_chunk(
+        ctx.conn, ctx.principal.tenant_id, sorted(ctx.labels), id, chunk_id
+    )
+    if row is None:
+        raise NotFound("chunk not found")
+    heading = [h for h in (row["heading_path"] or row["section"] or "").split(" > ") if h]
+    return Chunk(
+        document_id=row["doc_id"],
+        chunk_id=row["chunk_id"],
+        parent_id=row["parent_id"],
+        document_title=row["title"],
+        text=row["text"],
+        heading_path=heading,
+        page=row["page"],
+        span=Span(start=row["span_start"], end=row["span_end"]),
+    )
 
 
 @router.get("/jobs/{id}", **spec("get_job", Job, summary="Get an ingest job"))

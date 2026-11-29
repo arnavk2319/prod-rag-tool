@@ -62,3 +62,49 @@ Known limits (T-027, for the reviewer and the human):
   swap transaction). The rollback target check is not atomic with the swap.
 - Deferred: the chat kill-switch test (needs T-024, `create_message` is a stub) and audit rows for
   registry pointer changes (`put_registry_pointers` is still 501).
+
+## Chat, trace, config and chunk API (T-024)
+
+No schema or OpenAPI change: the T-043 snapshot is unchanged (the routes already existed as stubs),
+so the UI client and fixtures are unchanged. No new table or column.
+
+- `POST /chats/{id}/messages` runs `GenerationService` (guard, rewrite, retrieve, rerank, generate,
+  verify). Answer status is `answered`, `abstained` (weak evidence, no model call) or
+  `evidence_only` (the kill switch, below). A fake-extractive fallback is `answered` with
+  `served_model: "fake-extractive"`. The response carries the citations (one per claim, with the
+  chunk id, parent id and quote span), `versions`, `served_model`, `cache` (always `bypass` until
+  a cache exists) and `trace_id` (the request id). For `evidence_only` the content is the banner
+  plus the top passages and the citations point at them.
+- Input guard rejections use the error envelope: too long is 413 `payload_too_large`, empty or
+  control characters 422 `validation_failed`. Nothing is stored for a rejected question (the trace
+  row still is, with outcome `rejected`).
+- Kill switch: the route reads `control_flags.generation_enabled` (Postgres, `sql_flags`) on every
+  request and passes `retrieval_only=true` when it is off, so no model is called. It is flipped with
+  `PUT /admin/flags/generation_enabled` and takes effect on the next request.
+- Chat history is `GET /chats/{id}` (`messages` holds the answers, oldest first, each with its
+  trace-derived fields). The ticket also named `GET /chats/{id}/messages`; it is not in the T-043
+  snapshot, so it is not added here (a new path needs a contract change and a client regeneration).
+  Questions are stored in `chat_messages` (role `user`) but the contract's `Message` has no
+  question field yet.
+- Traces: `GET /chats/{id}/messages/{mid}/trace` is the chat owner's, or any in the tenant for an
+  admin. `GET /traces` and `GET /traces/{trace_id}`: a viewer sees only their own (a trace belongs
+  to a user through its message's session), an admin or auditor the tenant's. Everyone else's, and
+  other tenants', are 404. `list_traces` and `get_trace` are now open to viewer and auditor (admin
+  contains viewer); before this ticket they were admin and auditor only. Paging: `limit` and an
+  opaque `cursor` (newest first, keyset on time and stored key); a bad cursor is 422. Traces
+  without a message (rejected input, errors) are visible to admin and auditor only.
+- Trace detail lists retrieved chunks only when the caller may read them (chunk ACL checked against
+  the caller's labels), so an auditor cannot learn which restricted documents a query touched.
+  Summaries and details hold ids, numbers and enums; no question or answer text.
+- `GET /config` is public: environment name, package version, provider mode, enabled model names,
+  the honesty text and service links (`PUBLIC_BASE_URL` plus `API_PORT`, `MLFLOW_PORT`,
+  `PROMETHEUS_PORT`, `GRAFANA_PORT`). No key, DSN or model URL.
+- `GET /documents/{id}/chunks/{chunk_id}`: one statement filters by tenant, the live index version,
+  the chunk's ACL and the ACL of the document's latest version; a hidden, other-tenant, wrong-
+  document or missing chunk is 404.
+- Wiring: `api/chat_deps.py` builds the retriever (hybrid search, `build_embedder`,
+  `build_reranker`: fastembed cross-encoder when `EMBEDDING_BACKEND=fastembed`, else the offline
+  `LexicalReranker`), the LLM client from `config/models.yaml` (`LLM_MOCK=true` for the mock) and
+  the Postgres trace writer. Tests replace `get_generation_service`.
+- Not in this ticket: `Idempotency-Key` replay on `create_message` (the header is declared, not
+  enforced), per-user rate limits and the answer cache.

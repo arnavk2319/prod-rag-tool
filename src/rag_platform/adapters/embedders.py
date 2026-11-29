@@ -16,7 +16,7 @@ from typing import Any
 
 import structlog
 
-from rag_platform.domain.ports import QueryEmbedder, ScoredChunk
+from rag_platform.domain.ports import QueryEmbedder, Reranker, ScoredChunk
 from rag_platform.settings import Settings
 
 HASH_DIM = 384
@@ -168,3 +168,23 @@ def build_embedder(settings: Settings) -> QueryEmbedder:
     if settings.embedding_backend == "fastembed":
         return FastembedEmbedder()
     return HashEmbedder()
+
+
+class LexicalReranker:
+    """Offline reranker for the hash-embedder setup: score = share of query words in the chunk
+    (0..1), so RERANK_MIN_SCORE has a meaning without a model download."""
+
+    async def rerank(self, query: str, candidates: Sequence[ScoredChunk]) -> list[ScoredChunk]:
+        words = {w for w in _WORD.findall(query.lower()) if len(w) > 2}
+        scored = []
+        for c in candidates:
+            have = set(_WORD.findall(c.chunk.text.lower()))
+            score = len(words & have) / len(words) if words else 0.0
+            scored.append(replace(c, score=score))
+        return sorted(scored, key=lambda c: (-c.score, c.chunk.chunk_id))
+
+
+def build_reranker(settings: Settings) -> Reranker:
+    if settings.embedding_backend == "fastembed":
+        return FastembedReranker()
+    return LexicalReranker()
