@@ -9,12 +9,11 @@ import httpx
 import pytest
 from fastapi import Depends, FastAPI
 
-from rag_platform.adapters import sql_registry
+from rag_platform.adapters import registry_sync, sql_registry
 from rag_platform.api.app import create_app
 from rag_platform.api.security import TenantContext, get_current_principal, tenant_session
 from rag_platform.auth.tokens import Principal
 from rag_platform.domain.errors import Conflict
-from rag_platform.services import registry
 
 from ..auth_helpers import bearer
 
@@ -41,7 +40,7 @@ def state(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         return None
 
     monkeypatch.setattr(sql_registry, "list_pointers", list_pointers)
-    monkeypatch.setattr(registry, "sync_pointer", sync_pointer)
+    monkeypatch.setattr(registry_sync, "sync_pointer", sync_pointer)
     return st
 
 

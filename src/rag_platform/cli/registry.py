@@ -14,8 +14,8 @@ from pathlib import Path
 
 from rag_platform.adapters import mlflow_prompts
 from rag_platform.adapters._pg import tx
+from rag_platform.adapters.registry_sync import sync_pointer
 from rag_platform.domain.errors import Conflict, ValidationFailed
-from rag_platform.services.registry import sync_pointer
 
 ROOT = Path(__file__).resolve().parents[3]
 

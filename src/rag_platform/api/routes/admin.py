@@ -5,7 +5,13 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 
-from rag_platform.adapters import sql_audit, sql_flags, sql_registry, sql_version_reads
+from rag_platform.adapters import (
+    registry_sync,
+    sql_audit,
+    sql_flags,
+    sql_registry,
+    sql_version_reads,
+)
 from rag_platform.api.admin_deps import VersionService, admin_dsn
 from rag_platform.api.routes._common import Cursor, Limit, not_implemented, spec
 from rag_platform.api.schemas import (
@@ -29,7 +35,7 @@ from rag_platform.api.schemas import (
 )
 from rag_platform.api.security import TenantContext, tenant_session
 from rag_platform.domain.errors import Conflict, NotFound, ValidationFailed
-from rag_platform.services import registry, system_health
+from rag_platform.services import system_health
 from rag_platform.services.index_versions import GateFailed
 from rag_platform.settings import get_settings
 
@@ -173,13 +179,14 @@ async def get_registry_pointers(ctx: Ctx) -> RegistryPointers:
     **spec("put_registry_pointers", RegistryPointers, summary="Set registry pointers"),
 )
 async def put_registry_pointers(body: RegistryPointersUpdate, ctx: Ctx) -> RegistryPointers:
-    """Mirror prompt versions into `registry_pointers` (ADR-0009). Each needs a passing gate run;
-    one refused pointer rolls the whole request back (no partial update, no audit row)."""
+    # Mirror prompt versions into `registry_pointers` (ADR-0009). Each needs a passing gate run;
+    # one refused pointer rolls the whole request back (no partial update, no audit row).
+    # (A comment, not a docstring: docstrings enter the OpenAPI snapshot, which is the contract.)
     names = [p.name for p in body.pointers]
     if len(set(names)) != len(names):
         raise ValidationFailed("duplicate pointer name")
     for p in body.pointers:
-        await registry.sync_pointer(
+        await registry_sync.sync_pointer(
             ctx.conn,
             name=p.name,
             version=p.ref,

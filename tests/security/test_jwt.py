@@ -16,7 +16,7 @@ from rag_platform.auth.tokens import AUDIENCE, ISSUER, Principal, decode_token, 
 from rag_platform.domain.errors import Unauthenticated
 from rag_platform.settings import get_settings
 
-PATH = "/v1/admin/registry/pointers"  # admin-only stub: auth runs before any DB or handler code
+PATH = "/v1/admin/quarantine"  # admin-only stub: auth runs before any DB or handler code
 KEY = get_settings().jwt_signing_key
 
 

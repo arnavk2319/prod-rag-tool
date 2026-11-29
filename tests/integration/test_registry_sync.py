@@ -16,12 +16,13 @@ from alembic import command
 from alembic.config import Config
 
 from rag_platform.adapters import _pg, sql_registry
+from rag_platform.adapters.registry_sync import sync_pointer
 from rag_platform.domain.errors import Conflict
 from rag_platform.generation_settings import GenerationSettings
 from rag_platform.llm import ChainConfig, LLMClient, MockProvider
 from rag_platform.services.generation.service import GenerationService
 from rag_platform.services.generation.trace import InMemoryTraceWriter
-from rag_platform.services.registry import PointerCache, sync_pointer
+from rag_platform.services.registry import PointerCache
 from rag_platform.services.retrieval.service import RetrievalResult
 
 pytestmark = pytest.mark.integration

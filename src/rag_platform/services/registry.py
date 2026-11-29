@@ -1,18 +1,15 @@
 """Registry pointers for serving and sync (ADR-0009).
 
 `PointerCache` is what the chat path reads: Postgres only (never MLflow), 15 s TTL, and the last
-known good value is served when a refresh fails. `sync_pointer` is the single write path (admin
-PUT and `rag-registry sync`): it refuses a version without a passing gate run.
+known good value is served when a refresh fails. The write path is `adapters.registry_sync`.
 """
 
 import asyncio
 import logging
 import time
 from collections.abc import Awaitable, Callable
-from typing import Any
 
-from rag_platform.adapters import sql_registry
-from rag_platform.domain.errors import Conflict, ValidationFailed
+from rag_platform.domain.errors import ValidationFailed
 
 log = logging.getLogger(__name__)
 TTL_SECONDS = 15.0
@@ -55,18 +52,3 @@ def validate_ref(name: str, version: str) -> None:
     for label, value, cap in (("name", name, MAX_NAME), ("ref", version, MAX_REF)):
         if not value or len(value) > cap or not value.isascii() or not value.isprintable():
             raise ValidationFailed(f"pointer {label} is invalid")
-
-
-async def sync_pointer(
-    conn: Any, *, name: str, version: str, tenant_id: str, actor: str
-) -> str | None:
-    """Mirror one alias change into `registry_pointers` plus audit row. Returns the old version.
-
-    Raises Conflict when no passing `gate_runs` row is bound to this prompt version.
-    """
-    validate_ref(name, version)
-    if not await sql_registry.has_passing_gate(conn, name, version):
-        raise Conflict("prompt version has no passing gate run")
-    return await sql_registry.set_pointer(
-        conn, name=name, version=version, tenant_id=tenant_id, actor=actor
-    )
