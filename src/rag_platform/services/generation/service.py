@@ -64,6 +64,7 @@ from rag_platform.services.generation.verifier import (
     collapse_ws,
     verify,
 )
+from rag_platform.services.registry import PointerCache
 from rag_platform.services.retrieval.service import RetrievalResult, Source
 from rag_platform.trace_settings import TraceSettings, get_trace_settings
 
@@ -131,6 +132,7 @@ class _Ctx:
 
     stages: dict[str, int] = field(default_factory=dict)
     res: RetrievalResult | None = None
+    registry_prompt: str | None = None  # champion pointer from Postgres (ADR-0009)
 
 
 def _ms(t0: float) -> int:
@@ -190,7 +192,9 @@ class GenerationService:
         profile: PromptProfile | None = None,
         traces: TraceWriter | None = None,
         trace_settings: TraceSettings | None = None,
+        pointers: PointerCache | None = None,
     ) -> None:
+        self._pointers = pointers
         self._trace_settings = trace_settings
         self._traces = traces
         self._retriever = retriever
@@ -279,6 +283,7 @@ class GenerationService:
             versions={
                 "index": v.index_version if v else (res.index_version if res else None),
                 "prompt": v.prompt if v else self._template.reported_version,
+                "registry_prompt": ctx.registry_prompt,
                 "chain": v.chain if v else self._client.chain.version,
                 "embedding_model": v.embedding_model if v else None,
                 "policy_hash": v.policy_hash if v else None,
@@ -336,6 +341,8 @@ class GenerationService:
             trace_id or str(structlog.contextvars.get_contextvars().get("trace_id") or "")
         )
         ctx, t0 = _Ctx(), time.perf_counter()
+        if self._pointers is not None:
+            ctx.registry_prompt = await self._pointers.get(self._template.name)  # never raises
         try:
             resp = await self._run(
                 question, tenant_id, user_labels, history, as_of, retrieval_only, ctx

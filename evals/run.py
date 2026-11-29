@@ -4,7 +4,6 @@ import argparse
 import asyncio
 import hashlib
 import json
-import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,6 +27,7 @@ from evals.metrics_leak import evaluate as leak_evaluate
 from evals.metrics_pii import evaluate as pii_evaluate
 from evals.metrics_policy import evaluate as policy_evaluate
 from evals.metrics_retrieval import evaluate as retrieval_evaluate
+from evals.mlflow_log import log_run
 from evals.providers import SERVED_MODEL, ExtractiveFakeProvider, overlap, render_prompt
 from rag_platform.domain.ports import ModelProvider
 
@@ -228,28 +228,8 @@ def build_report(
 
 
 def log_mlflow(report: dict[str, Any]) -> bool:
-    """Best-effort MLflow logging to experiment `rag-evals`. Never raises."""
-    uri = os.environ.get("MLFLOW_TRACKING_URI", "")
-    if not uri:
-        return False
-    try:
-        if uri.startswith(("http://", "https://")):
-            import httpx
-
-            httpx.get(uri.rstrip("/") + "/health", timeout=2.0).raise_for_status()
-        os.environ.setdefault("MLFLOW_HTTP_REQUEST_MAX_RETRIES", "0")
-        os.environ.setdefault("MLFLOW_HTTP_REQUEST_TIMEOUT", "5")
-        import mlflow
-
-        mlflow.set_tracking_uri(uri)
-        mlflow.set_experiment("rag-evals")
-        with mlflow.start_run(run_name=f"{report['suite']}-{report['inputs_hash'][:8]}"):
-            mlflow.log_params({"suite": report["suite"], "served_model": report["served_model"]})
-            mlflow.log_metrics(report["metrics"])
-        return True
-    except Exception as e:  # noqa: BLE001 - best effort by design
-        print(f"mlflow logging skipped: {type(e).__name__}", file=sys.stderr)
-        return False
+    """Kept for callers and tests; see evals.mlflow_log."""
+    return log_run(report)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -274,7 +254,7 @@ def main(argv: list[str] | None = None) -> int:
     report = build_report(args.suite, cases, results, args.root)
     out = args.out or args.root / "evals" / "results" / "latest.json"
     write_report(report, out)
-    log_mlflow(report)
+    log_run(report, args.root)
     failed = [cid for cid, ok in report["cases"].items() if not ok]
     print(f"{args.suite}: {len(cases) - len(failed)}/{len(cases)} cases passed -> {out}")
     return 0
