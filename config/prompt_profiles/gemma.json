@@ -1,0 +1,5 @@
+{
+ "name": "gemma",
+ "system_style": "user_prefix",
+ "stop": ["<end_of_turn>"]
+}
