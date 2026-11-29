@@ -15,10 +15,11 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "integration"))
+from perf.slo import gate  # noqa: E402
 from retrieval_helpers import EMB, TODAY, bulk_seed, migrated_dsn, service  # noqa: E402
 
 pytestmark = pytest.mark.integration
-RUNS, P95_MS = 60, 150.0
+RUNS, P95_MS = 60, gate()["retrieval_sql_p95_ms"]  # docs/slo.md
 
 
 @pytest.fixture
@@ -26,7 +27,7 @@ def dsn(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
     yield from migrated_dsn(monkeypatch)
 
 
-async def test_retrieval_sql_p95_under_150ms(dsn: str) -> None:
+async def test_retrieval_sql_p95_under_slo(dsn: str) -> None:
     bulk_seed(dsn, tenants=[("t1", 2400), ("t2", 600)])
     svc, _ = service(dsn)
     src = svc._source  # noqa: SLF001  (time the SQL leg alone)
