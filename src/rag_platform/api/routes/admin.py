@@ -5,7 +5,13 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 
-from rag_platform.adapters import sql_audit, sql_flags, sql_version_reads
+from rag_platform.adapters import (
+    registry_sync,
+    sql_audit,
+    sql_flags,
+    sql_registry,
+    sql_version_reads,
+)
 from rag_platform.api.admin_deps import VersionService, admin_dsn
 from rag_platform.api.routes._common import Cursor, Limit, not_implemented, spec
 from rag_platform.api.schemas import (
@@ -20,6 +26,7 @@ from rag_platform.api.schemas import (
     IndexVersionStatus,
     PolicySummary,
     QuarantinePage,
+    RegistryPointer,
     RegistryPointers,
     RegistryPointersUpdate,
     ServiceHealth,
@@ -162,16 +169,31 @@ async def delete_quarantine(id: str, request: Request) -> JSONResponse:
     "/registry/pointers",
     **spec("get_registry_pointers", RegistryPointers, summary="Get registry pointers"),
 )
-async def get_registry_pointers(request: Request) -> JSONResponse:
-    return not_implemented(request)
+async def get_registry_pointers(ctx: Ctx) -> RegistryPointers:
+    pointers = await sql_registry.list_pointers(ctx.conn)
+    return RegistryPointers(pointers=[RegistryPointer(name=n, ref=r) for n, r in pointers.items()])
 
 
 @router.put(
     "/registry/pointers",
     **spec("put_registry_pointers", RegistryPointers, summary="Set registry pointers"),
 )
-async def put_registry_pointers(body: RegistryPointersUpdate, request: Request) -> JSONResponse:
-    return not_implemented(request)
+async def put_registry_pointers(body: RegistryPointersUpdate, ctx: Ctx) -> RegistryPointers:
+    # Mirror prompt versions into `registry_pointers` (ADR-0009). Each needs a passing gate run;
+    # one refused pointer rolls the whole request back (no partial update, no audit row).
+    # (A comment, not a docstring: docstrings enter the OpenAPI snapshot, which is the contract.)
+    names = [p.name for p in body.pointers]
+    if len(set(names)) != len(names):
+        raise ValidationFailed("duplicate pointer name")
+    for p in body.pointers:
+        await registry_sync.sync_pointer(
+            ctx.conn,
+            name=p.name,
+            version=p.ref,
+            tenant_id=ctx.principal.tenant_id,
+            actor=ctx.principal.user_id,
+        )
+    return await get_registry_pointers(ctx)
 
 
 @router.get("/flags/{key}", **spec("get_flag", Flag, summary="Get a flag"))

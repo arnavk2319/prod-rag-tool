@@ -26,6 +26,7 @@ REAL_OPS = {
     "list_index_versions", "commit_index_version", "rollback_index_version",
     "get_flag", "put_flag", "list_audit", "verify_audit", "get_system_health",
     "create_message", "list_traces", "get_chunk", "get_config",
+    "get_registry_pointers", "put_registry_pointers",
 }  # fmt: skip
 STUB_OPS = [
     (m, p, o)
@@ -259,7 +260,7 @@ def test_colon_path_stubs_are_routed() -> None:
 
 
 def test_stub_echoes_valid_request_id() -> None:
-    resp = _client().get("/v1/admin/registry/pointers", headers={"X-Request-ID": "req-12345678"})
+    resp = _client().get("/v1/admin/quarantine", headers={"X-Request-ID": "req-12345678"})
     assert resp.status_code == 501
     assert resp.headers["X-Request-ID"] == "req-12345678"
     assert resp.json()["error"]["request_id"] == "req-12345678"
