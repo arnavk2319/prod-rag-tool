@@ -20,9 +20,14 @@ Check first:
 
     SELECT 'documents', count(*) FROM documents WHERE tenant_id = '';  -- repeat per table
 
-Fix or delete offending rows, then upgrade. The ALTERs hold a short exclusive lock per table inside
-the migration transaction; on a very large `chunks` run it in a quiet window. This migration needs
-the `migration-approved` label.
+Fix or delete offending rows, then upgrade. Locking: `ADD CONSTRAINT ... NOT VALID` takes an
+ACCESS EXCLUSIVE lock on its table, and Alembic runs the whole migration in one transaction, so the
+locks on all 12 tables are held until the final commit, including during each `VALIDATE` scan.
+Reads and writes on those tables are blocked for the whole migration. On a large `chunks` table run it
+in a maintenance window with writers stopped. If that is ever not acceptable, split `NOT VALID` and
+`VALIDATE` into separate transactions (the `VALIDATE` step then only takes a weaker lock). Future
+`create_chunks_partition` children inherit the constraint from the partitioned parent. This migration
+needs the `migration-approved` label.
 
 ## Rollback
 
