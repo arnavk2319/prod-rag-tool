@@ -66,6 +66,16 @@ Degraded successes are visible in the response (`answer_status`, `served_model`,
 | F-54 | Embedder fails on a later batch | Job `failed` with the exception class only; nothing goes live; worker continues | job `failed` | `tests/chaos/test_worker_faults.py::test_partial_embedder_failure_fails_the_job_cleanly_and_worker_moves_on` |
 | F-55 | Queue down at upload submit | Job row survives as `queued`; the client's retry republishes it | retry succeeds | `tests/chaos/test_worker_faults.py::test_queue_down_at_submit_then_client_retry_publishes_and_completes` |
 | F-56 | Provider 200 whose message content is prose, not JSON | Schema-invalid, repaired once, then fake-extractive | outcome `schema_invalid`, `mode=fallback` | `tests/chaos/test_llm_faults.py::test_http_malformed_choice_content_is_schema_invalid` |
+| F-57 | Redis hangs (accepts, never answers) | Call abandoned after `KV_CALL_TIMEOUT_S` (default 0.4); outage degradation as F-23/F-26/F-28/F-30 | log `redis_unavailable`, `rag_redis_unavailable_total{error}` | `tests/chaos/test_kv_faults.py::test_hung_redis_is_abandoned_and_degrades_like_an_outage` |
+| F-58 | Idempotency: request genuinely in flight | Never double-executed: 409 while the lease is live | 409 `in progress` | `tests/chaos/test_kv_faults.py::test_live_inflight_request_is_never_double_executed` |
+| F-59 | Idempotency: owner died, lease expired | Retry takes over; exactly one taker wins | retry runs, log `idempotency_takeover` | `tests/chaos/test_kv_faults.py::test_other_process_takes_over_only_after_the_lease_and_only_one_wins` |
+| F-60 | Idempotency: single takeover winner | Racing retriers of one stale reservation: one wins | second gets 409 | `tests/chaos/test_kv_faults.py::test_takeover_has_a_single_winner_for_one_stale_reservation` |
+| F-61 | Idempotency: Redis down at abort | Marker stays but is abandoned; retry after recovery runs at once, no 409 until TTL | retry 200 | `tests/chaos/test_kv_faults.py::test_failure_during_outage_leaves_marker_but_retry_recovers_after` |
+| F-62 | Idempotency: Redis down at completion | Result stored in-process and replayed, not re-run | same body | `tests/chaos/test_kv_faults.py::test_completion_written_during_outage_is_replayed_not_rerun` |
+| F-63 | Idempotency: slow owner whose lease was taken over fails | Its abort does not free the new owner's reservation | 409 for others | `tests/chaos/test_kv_faults.py::test_abort_does_not_delete_a_reservation_taken_over_by_another` |
+| F-64 | Idempotency: same key, different body | Conflict regardless of lease state | 409 | `tests/chaos/test_kv_faults.py::test_different_body_is_still_a_conflict_during_takeover_window` |
+| F-65 | Idempotency: retry while the done write is pending | Still in flight: 409, no takeover, one execution | 409 then replay | `tests/chaos/test_kv_faults.py::test_retry_during_the_done_write_does_not_take_over_or_rerun` |
+| F-66 | Idempotency: outage-time completion, then another body under the key | Conflict, not executed | 409 | `tests/chaos/test_kv_faults.py::test_outage_completion_then_different_body_is_a_conflict` |
 
 ## Known defects
 
@@ -73,6 +83,7 @@ None open. D-1 (DB errors surfaced as 500) is fixed in `api/errors.py`: `psycopg
 
 ## Known gaps (not defects, by design)
 
-- `ResilientKV.try_primary` has no timeout of its own: a Redis that accepts connections and never answers is bounded only by `RedisKV`'s socket timeouts (0.25 s connect, 0.5 s read). A new `KV` implementation must set its own.
-- A Redis outage lasting longer than 120 s while a request holds an idempotency reservation can leave the key `pending` in Redis after recovery until its TTL; the retry gets 409.
+- Idempotency (chat messages) is at-least-once in two narrow cases: a request that outlives its lease (`IDEMPOTENCY_PENDING_LEASE_S`, default 60 s, no heartbeat) can be taken over and run again; and an owner on another process that died is only recovered after the lease. A takeover race between two retriers has one winner (nx lock per stale owner token), but a stale owner finishing late may overwrite the result.
+- Idempotency lease details: the `lease_until` wall-clock check only matters for a reservation that outlives its Redis TTL (cross-host clock skew, or the TTL boundary); the Redis TTL equals the lease, so normally the key simply expires. F-59, F-60 and F-63 force that state by stretching the TTL. With skew, a takeover happens early or late by the skew. `idem_abort` is read-then-delete (not atomic): a takeover between the read and the delete can lose the new owner's reservation (narrow, the cost is one extra execution); an abort with no local reservation deletes nothing.
+- `domain/kv.py` imports `rag_platform.metrics` for `rag_redis_unavailable_total` (a domain-to-metrics dependency, accepted for one counter next to the failure it counts).
 - `/readyz` is not implemented, so a dependency outage is not visible to the orchestrator probe yet.
