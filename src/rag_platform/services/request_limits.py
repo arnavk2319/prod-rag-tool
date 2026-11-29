@@ -8,6 +8,7 @@ idempotency to an in-process store. Logs carry hashed user ids and reasons, neve
 
 import hashlib
 import json
+import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -21,7 +22,6 @@ from rag_platform.metrics import LIMIT_REJECTED
 log = structlog.get_logger()
 
 IDEM_TTL_S = 24 * 3600  # the contract: valid 24 hours
-IDEM_PENDING_TTL_S = 120  # a crashed request must not block its key for a day
 _DEGRADED_FACTOR = 2  # in-process limits are this many times stricter
 
 
@@ -41,6 +41,7 @@ class RequestLimits:
         user_rpm: int,
         tenant_rpm: int,
         daily_token_cap: int,
+        pending_lease_s: int = 60,
         now: Callable[[], datetime] = _utc_now,
     ) -> None:
         self._kv = kv
@@ -48,6 +49,9 @@ class RequestLimits:
         self._tenant_rpm = tenant_rpm
         self._cap = daily_token_cap
         self._now = now
+        self._lease = pending_lease_s
+        self._proc = uuid.uuid4().hex[:8]
+        self._inflight: dict[str, str] = {}  # idem key -> token of requests running here
 
     @property
     def kv(self) -> ResilientKV:
@@ -131,36 +135,100 @@ class RequestLimits:
             return val
         return await getattr(self._kv.local, name)(*args, **kw)
 
+    def _pending_value(self, fingerprint: str, token: str) -> str:
+        lease_until = self._now().timestamp() + self._lease
+        return json.dumps(
+            {"fp": fingerprint, "state": "pending", "owner": token, "lease_until": lease_until}
+        )
+
+    async def _reserve(self, k: str, fingerprint: str, *, nx: bool = True) -> bool:
+        token = f"{self._proc}.{uuid.uuid4().hex}"
+        pending = self._pending_value(fingerprint, token)
+        if await self._kv_call("set", k, pending, self._lease, nx=nx):
+            self._inflight[k] = token
+            return True
+        return False
+
+    def _abandoned(self, stored: dict[str, Any]) -> bool:
+        """A pending reservation nobody is working on: ours and no longer in flight (it failed or
+        its completion could not be written during an outage), or any owner's expired lease."""
+        owner = stored.get("owner")
+        if not isinstance(owner, str):
+            return False  # legacy record without a lease: wait for its TTL
+        if owner in self._inflight.values():
+            return False  # genuinely running in this process: never double-execute
+        if owner.startswith(f"{self._proc}."):
+            return True
+        return float(stored.get("lease_until", float("inf"))) <= self._now().timestamp()
+
+    async def _take_over(self, k: str, stored: dict[str, Any], fingerprint: str) -> bool:
+        """At most one retrier wins a given stale reservation (nx lock keyed by its owner token)."""
+        lock = f"idemtake:{stored['owner']}"
+        if not await self._kv_call("set", lock, "1", self._lease, nx=True):
+            return False
+        log.warning("idempotency_takeover", key_hash=_h(k))
+        return await self._reserve(k, fingerprint, nx=False)
+
     async def idem_begin(
         self, tenant_id: str, user_id: str, key: str, fingerprint: str
     ) -> dict[str, Any] | None:
         """None: first use (the key is now reserved). A dict: the stored response to replay.
 
-        Same key with another body, or the same request still running, raises Conflict.
+        The reservation is a lease with an owner token. Same key with another body, or the same
+        request still running (live lease), raises Conflict; an abandoned reservation is taken
+        over by exactly one retry. A result written in-process during an outage is replayed.
         """
         k = self._idem_key(tenant_id, user_id, key)
-        pending = json.dumps({"fp": fingerprint, "state": "pending"})
-        if await self._kv_call("set", k, pending, IDEM_PENDING_TTL_S, nx=True):
+        in_flight = Conflict("a request with this Idempotency-Key is in progress", retry_after=1)
+        local = await self._kv.local.get(k)  # only filled by an outage-time completion
+        if local is not None:
+            held = json.loads(local)
+            if held["state"] == "done":
+                if held["fp"] != fingerprint:
+                    raise Conflict("Idempotency-Key was used with a different request body")
+                body: dict[str, Any] = held["body"]
+                return body
+        if await self._reserve(k, fingerprint):
             return None
         raw = await self._kv_call("get", k)
         if raw is None:  # expired between the two calls: take it
-            if await self._kv_call("set", k, pending, IDEM_PENDING_TTL_S, nx=True):
+            if await self._reserve(k, fingerprint):
                 return None
-            raise Conflict("a request with this Idempotency-Key is in progress", retry_after=1)
+            raise in_flight
         stored = json.loads(raw)
         if stored["fp"] != fingerprint:
             raise Conflict("Idempotency-Key was used with a different request body")
-        if stored["state"] != "done":
-            raise Conflict("a request with this Idempotency-Key is in progress", retry_after=1)
-        body: dict[str, Any] = stored["body"]
-        return body
+        if stored["state"] == "done":
+            replay: dict[str, Any] = stored["body"]
+            return replay
+        if self._abandoned(stored) and await self._take_over(k, stored, fingerprint):
+            return None
+        raise in_flight
 
     async def idem_done(
         self, tenant_id: str, user_id: str, key: str, fingerprint: str, body: dict[str, Any]
     ) -> None:
+        k = self._idem_key(tenant_id, user_id, key)
         value = json.dumps({"fp": fingerprint, "state": "done", "body": body})
-        await self._kv_call("set", self._idem_key(tenant_id, user_id, key), value, IDEM_TTL_S)
+        try:
+            await self._kv_call("set", k, value, IDEM_TTL_S)
+        finally:  # still in flight while the write is pending: a retry must not take over
+            self._inflight.pop(k, None)
 
     async def idem_abort(self, tenant_id: str, user_id: str, key: str) -> None:
-        """Release a reserved key after a failure so the client's retry runs again."""
-        await self._kv_call("delete", self._idem_key(tenant_id, user_id, key))
+        """Release a reserved key after a failure so the client's retry runs again.
+
+        Only our own reservation is deleted (a taken-over one now belongs to someone else; the
+        check is read-then-delete, not atomic, see the failure matrix). If
+        Redis is down the marker stays, but it is no longer in flight, so the retry takes over."""
+        k = self._idem_key(tenant_id, user_id, key)
+        token = self._inflight.get(k)
+        try:
+            if token is None:
+                return  # not ours (never reserved here): nothing to release
+            raw = await self._kv_call("get", k)
+            if raw is not None and json.loads(raw).get("owner") != token:
+                return
+            await self._kv_call("delete", k)
+        finally:
+            self._inflight.pop(k, None)

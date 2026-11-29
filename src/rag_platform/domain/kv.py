@@ -7,12 +7,15 @@ dead Redis costs one short timeout, not one per request) and callers choose per 
 degraded mode means. Nothing here raises because the primary is down.
 """
 
+import asyncio
 import math
 import time
 from collections.abc import Awaitable, Callable
 from typing import Any, Protocol, TypeVar
 
 import structlog
+
+from rag_platform.metrics import REDIS_UNAVAILABLE
 
 log = structlog.get_logger()
 T = TypeVar("T")
@@ -83,10 +86,12 @@ class ResilientKV:
         primary: KV | None,
         *,
         cooldown_s: float = 15.0,
+        call_timeout_s: float = 0.4,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._primary = primary
         self._cooldown = cooldown_s
+        self._call_timeout = call_timeout_s
         self._clock = clock
         self._down_until = 0.0
         self.local = MemoryKV(clock)  # per-process state used while Redis is down
@@ -100,8 +105,10 @@ class ResilientKV:
         if self._primary is None or self._clock() < self._down_until:
             return False, None
         try:
-            return True, await op(self._primary)
+            # A hung call is an outage like an unreachable one: abandoned after the timeout.
+            return True, await asyncio.wait_for(op(self._primary), self._call_timeout)
         except Exception as e:  # noqa: BLE001 - Redis trouble must never become a 500
+            REDIS_UNAVAILABLE.labels(error=type(e).__name__).inc()
             self._down_until = self._clock() + self._cooldown
             log.warning("redis_unavailable", error=type(e).__name__, cooldown_s=self._cooldown)
             return False, None

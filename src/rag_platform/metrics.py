@@ -44,6 +44,12 @@ CACHE_LOOKUPS = Counter(
     ["layer", "result"],  # result: hit | miss
 )
 
+REDIS_UNAVAILABLE = Counter(
+    "rag_redis_unavailable_total",
+    "Redis calls that failed or timed out (degraded mode follows); label is the error class",
+    ["error"],
+)
+
 LIMIT_REJECTED = Counter(
     "rag_limit_rejected_total",
     "Requests refused with 429 by a rate limit or the daily token cap",
