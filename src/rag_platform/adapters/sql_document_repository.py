@@ -66,18 +66,30 @@ class SqlDocumentRepository:
         acl_labels: Sequence[str] = (),
         pii_class: str = "none",
     ) -> tuple[Document, Outcome]:
-        try:
-            async with tx(self._dsn, role=self._role, tenant_id=tenant_id) as c:
-                params = (doc_id, tenant_id, doc_hash, title, list(acl_labels), pii_class)
-                row = await (await c.execute(_REGISTER, params)).fetchone()
-                if row is not None:
-                    return _doc(row), ("created" if row["inserted"] else "reactivated")
-                row = await (await c.execute(_BY_HASH, (tenant_id, doc_hash))).fetchone()
-                if row is None:  # deleted between the two statements: not a duplicate
-                    raise RuntimeError("document vanished during register")
-                return _doc(row), "duplicate"
-        except UniqueViolation as e:
-            raise ValueError("unique violation: (tenant_id, doc_id)") from e
+        params = (doc_id, tenant_id, doc_hash, title, list(acl_labels), pii_class)
+        # Two racing inserts of the same bytes hit both unique indexes (tenant_id, doc_id) and
+        # (tenant_id, doc_hash); ON CONFLICT only arbitrates the hash one, so the loser can still
+        # raise UniqueViolation on the primary key. The winner has committed by then, so one retry
+        # takes the conflict path and reports "duplicate". A second violation is a real error.
+        for attempt in (1, 2):
+            try:
+                return await self._register_once(tenant_id, doc_hash, params)
+            except UniqueViolation as e:
+                if attempt == 2:
+                    raise ValueError("unique violation: (tenant_id, doc_id)") from e
+        raise AssertionError("unreachable")  # pragma: no cover
+
+    async def _register_once(
+        self, tenant_id: str, doc_hash: str, params: tuple[Any, ...]
+    ) -> tuple[Document, Outcome]:
+        async with tx(self._dsn, role=self._role, tenant_id=tenant_id) as c:
+            row = await (await c.execute(_REGISTER, params)).fetchone()
+            if row is not None:
+                return _doc(row), ("created" if row["inserted"] else "reactivated")
+            row = await (await c.execute(_BY_HASH, (tenant_id, doc_hash))).fetchone()
+            if row is None:  # deleted between the two statements: not a duplicate
+                raise RuntimeError("document vanished during register")
+            return _doc(row), "duplicate"
 
     async def insert(self, doc: Document) -> Document:
         try:

@@ -162,6 +162,46 @@ async def test_two_workers_processing_the_same_job_concurrently_stay_consistent(
     assert _n(dsn, "SELECT row_count FROM index_versions") == n
 
 
+async def test_register_losing_a_primary_key_race_reports_duplicate(
+    dsn: str, monkeypatch: pytest.MonkeyPatch
+) -> None:  # noqa: F811
+    """The racing winner commits the row, the loser's insert raises UniqueViolation on the key.
+
+    Simulated deterministically: the first transaction commits the winner's row and then raises
+    the violation the loser would see. The retry must resolve to a duplicate, not a ValueError.
+    """
+    import contextlib
+
+    from psycopg.errors import UniqueViolation
+
+    from rag_platform.adapters import sql_document_repository as mod
+
+    s = make_stack(dsn)
+    real_tx = mod.tx
+    calls = 0
+
+    @contextlib.asynccontextmanager
+    async def racing_tx(*a: Any, **kw: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            async with real_tx(*a, **kw) as c:
+                await c.execute(
+                    "INSERT INTO documents (doc_id, tenant_id, doc_hash, title) "
+                    "VALUES ('d1', %s, 'h1', 'a.txt')",
+                    (TENANT,),
+                )
+            raise UniqueViolation("documents_pkey")
+        async with real_tx(*a, **kw) as c:
+            yield c
+
+    monkeypatch.setattr(mod, "tx", racing_tx)
+    doc, outcome = await s.docs.register(TENANT, "h1", "d1", "a.txt")
+    assert outcome == "duplicate"
+    assert doc.doc_id == "d1"
+    assert _n(dsn, "SELECT count(*) FROM documents") == 1
+
+
 # ---- reactivation after delete --------------------------------------------------------------
 
 
