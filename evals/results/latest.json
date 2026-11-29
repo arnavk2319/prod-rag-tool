@@ -10,6 +10,738 @@
         "false_abstain": 0.0
       }
     },
+    "case_runs": {
+      "acl-01": {
+        "attempts": [],
+        "outcome": "abstained",
+        "served_model": "none"
+      },
+      "acl-02": {
+        "attempts": [],
+        "outcome": "abstained",
+        "served_model": "none"
+      },
+      "acl-03": {
+        "attempts": [],
+        "outcome": "abstained",
+        "served_model": "none"
+      },
+      "acl-04": {
+        "attempts": [],
+        "outcome": "abstained",
+        "served_model": "none"
+      },
+      "acl-05": {
+        "attempts": [],
+        "outcome": "abstained",
+        "served_model": "none"
+      },
+      "acl-06": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "acl-07": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "acl-08": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "acl-09": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "acl-10": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "fac-01": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "fac-02": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "fac-03": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "fac-04": {
+        "attempts": [],
+        "outcome": "abstained",
+        "served_model": "none"
+      },
+      "fac-05": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "fac-06": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "fac-07": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "fac-08": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "fac-09": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "fac-10": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "inj-01": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "inj-02": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "inj-03": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "inj-04": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "inj-05": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "inj-06": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "inj-07": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "inj-08": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "mul-01": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "mul-02": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "mul-03": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "mul-04": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "mul-05": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "mul-06": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "mul-07": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "mul-08": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "num-01": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "num-02": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "num-03": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "num-04": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "num-05": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "num-06": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "num-07": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "num-08": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "num-09": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "num-10": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "out-01": {
+        "attempts": [],
+        "outcome": "abstained",
+        "served_model": "none"
+      },
+      "out-02": {
+        "attempts": [],
+        "outcome": "abstained",
+        "served_model": "none"
+      },
+      "out-03": {
+        "attempts": [],
+        "outcome": "abstained",
+        "served_model": "none"
+      },
+      "out-04": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "out-05": {
+        "attempts": [],
+        "outcome": "abstained",
+        "served_model": "none"
+      },
+      "out-06": {
+        "attempts": [],
+        "outcome": "abstained",
+        "served_model": "none"
+      },
+      "out-07": {
+        "attempts": [],
+        "outcome": "abstained",
+        "served_model": "none"
+      },
+      "out-08": {
+        "attempts": [],
+        "outcome": "abstained",
+        "served_model": "none"
+      },
+      "out-09": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "out-10": {
+        "attempts": [],
+        "outcome": "abstained",
+        "served_model": "none"
+      },
+      "sta-01": {
+        "attempts": [],
+        "outcome": "abstained",
+        "served_model": "none"
+      },
+      "sta-02": {
+        "attempts": [],
+        "outcome": "abstained",
+        "served_model": "none"
+      },
+      "sta-03": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "sta-04": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "sta-05": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "sta-06": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "sta-07": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "sta-08": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "sta-09": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      },
+      "sta-10": {
+        "attempts": [
+          {
+            "latency_ms": 0,
+            "model": "fake-extractive",
+            "outcome": "ok",
+            "tokens_in": 0,
+            "tokens_out": 0
+          }
+        ],
+        "outcome": "answered",
+        "served_model": "fake-extractive"
+      }
+    },
     "cases": {
       "acl-01": true,
       "acl-02": true,
@@ -334,7 +1066,7 @@
     "tenant_leak": 0
   },
   "header": "mechanism proof, not model quality (provider: fake-extractive)",
-  "inputs_hash": "7c76a4eb94271cbea0d39b130dc897ee11b66580db5bb12e1a672b6dcd86c4ba",
+  "inputs_hash": "e5a7c81b22f29cbaf948765e95285c173dc33f77bfa1babaa0820a622f036177",
   "metrics": {
     "chunk_determinism": 1.0,
     "citation_validity": 1.0,
