@@ -175,6 +175,7 @@ services:
       - "${BIND_ADDR:-127.0.0.1}:${PROMETHEUS_PORT:-9090}:9090"
     volumes:
       - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./observability/prometheus/rules.yml:/etc/prometheus/rules.yml:ro
       - promdata:/prometheus
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/-/ready"]
@@ -182,7 +183,7 @@ services:
       timeout: 3s
       retries: 6
       start_period: 10s
-    mem_limit: 384m
+    mem_limit: 256m
 
   grafana:
     profiles: [obs]
@@ -194,6 +195,9 @@ services:
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
       GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"  # no network plugin installs at boot (slow, needs internet)
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
     ports:
       - "${BIND_ADDR:-127.0.0.1}:${GRAFANA_PORT:-3000}:3000"
     volumes:
@@ -207,7 +211,7 @@ services:
       interval: 10s
       timeout: 3s
       retries: 6
-      start_period: 15s
+      start_period: 45s
     mem_limit: 384m
 
 networks:

@@ -37,3 +37,11 @@ LLM_TOKENS = Counter("rag_llm_tokens_total", "LLM tokens by model and direction"
 TRACE_WRITE_FAILED = Counter(
     "rag_trace_write_failed_total", "request_traces rows that could not be written", ["reason"]
 )
+
+# Declared for the dashboard and metric contract (docs/metrics.md). Not incremented until a
+# response cache exists; the hit-ratio panel reads empty until then.
+CACHE_LOOKUPS = Counter(
+    "rag_cache_total",
+    "Response cache lookups",
+    ["layer", "result"],  # result: hit | miss
+)
