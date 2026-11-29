@@ -1,27 +1,64 @@
 """Config, login and identity."""
 
+from importlib.metadata import PackageNotFoundError, version
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Depends
 
-from rag_platform.api.routes._common import not_implemented, spec
-from rag_platform.api.schemas import ConfigResponse, LoginRequest, LoginResponse, Me
+from rag_platform.api.routes._common import spec
+from rag_platform.api.schemas import (
+    ConfigResponse,
+    LoginRequest,
+    LoginResponse,
+    Me,
+    ServiceLink,
+)
 from rag_platform.api.security import TenantContext, get_user_store, tenant_session
 from rag_platform.auth.passwords import verify_password
 from rag_platform.auth.tokens import TTL_SECONDS, Principal, issue_token
 from rag_platform.domain.errors import Unauthenticated
+from rag_platform.llm.factory import build_llm_client
+from rag_platform.services.system_health import link_for
 from rag_platform.settings import get_settings
 
 router = APIRouter(prefix="/v1", tags=["auth"])
+
+LINKED_SERVICES = ("api", "mlflow", "prometheus", "grafana")
+HONESTY_TEXT = (
+    "Answers come from your documents only, with a citation for every claim. Local open models "
+    "can be wrong: each claim is checked against its quote, and the system says it does not "
+    "know when evidence is weak."
+)
+
+
+def app_version() -> str:
+    try:
+        return version("rag-platform")
+    except PackageNotFoundError:
+        return "0.0.0"
 
 
 @router.get(
     "/config",
     **spec("get_config", ConfigResponse, summary="Non-sensitive runtime config", auth=False),
 )
-async def get_config(request: Request) -> JSONResponse:
-    return not_implemented(request)
+async def get_config() -> ConfigResponse:
+    # Public and non-sensitive: names, versions, links and text only; never a key, a DSN, a model
+    # URL or a password.
+    s = get_settings()
+    chain = [m.name for m in build_llm_client().chain.enabled_models()]
+    return ConfigResponse(
+        env=s.app_env,
+        version=app_version(),
+        provider_mode=s.provider,
+        enabled_chain=chain,
+        honesty_text=HONESTY_TEXT,
+        service_links=[
+            ServiceLink(name=n, url=u)
+            for n in LINKED_SERVICES
+            if (u := link_for(n, s.public_base_url))
+        ],
+    )
 
 
 @router.post(

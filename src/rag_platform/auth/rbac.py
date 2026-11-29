@@ -41,6 +41,8 @@ _ANY_CHAT_USER = (VIEWER,)
 _ADMIN = (ADMIN,)
 _ANALYST = (ANALYST,)
 _AUDIT_READ = (AUDITOR, ADMIN)
+# Traces: a chat user sees their own; the route widens to the tenant for admin and auditor.
+_TRACE_READ = (VIEWER, AUDITOR)
 
 # operation_id -> roles allowed (any one suffices, after expansion). None = any signed-in user.
 # Public operations (get_config, login, healthz, readyz, metrics) are not listed.
@@ -59,8 +61,8 @@ ROUTE_ROLES: Final[dict[str, tuple[str, ...] | None]] = {
     "delete_chat": _ANY_CHAT_USER,
     "create_message": _ANY_CHAT_USER,
     "get_message_trace": _ANY_CHAT_USER,
-    "list_traces": _AUDIT_READ,
-    "get_trace": _AUDIT_READ,
+    "list_traces": _TRACE_READ,
+    "get_trace": _TRACE_READ,
     "list_index_versions": _AUDIT_READ,
     "stage_index_version": _ADMIN,
     "commit_index_version": _ADMIN,

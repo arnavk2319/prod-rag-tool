@@ -93,7 +93,11 @@ def test_trace_listing_is_tenant_scoped_for_admin_and_auditor(db: str, client: T
         assert client.get("/v1/traces/t1", headers=bearer(role, TENANT_A)).status_code == 200
         assert client.get("/v1/traces/t2", headers=bearer(role, TENANT_A)).status_code == 404
         assert client.get("/v1/traces/t1", headers=bearer(role, TENANT_B)).status_code == 404
-    assert client.get("/v1/traces/t1", headers=bearer("viewer", TENANT_A)).status_code == 403
+    # T-024: a viewer reads their own traces only (t1 is theirs), never a colleague's
+    assert client.get("/v1/traces/t1", headers=bearer("viewer", TENANT_A)).status_code == 200
+    peer = bearer("viewer", TENANT_A, "viewer2-bank-a")
+    assert client.get("/v1/traces/t1", headers=peer).status_code == 404
+    assert client.get("/v1/traces/t2", headers=bearer("viewer", TENANT_A)).status_code == 404
 
 
 def test_documents_respect_tenant_and_label_subset(db: str, client: TestClient) -> None:

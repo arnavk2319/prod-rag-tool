@@ -51,9 +51,10 @@ async def my_op(id: str, ctx: Annotated[TenantContext, Depends(tenant_session)])
 - Object-level checks stay in SQL (`adapters/sql_access.py`): filter by tenant AND owner (or
   label subset for documents); RLS is the backstop.
 
-Note: `get_trace` and `list_traces` are tenant-scoped only. Once traces carry retrieved chunk
-ids (T-026/T-027) they need a label check too, or an auditor could learn which restricted
-documents a query touched.
+Traces (T-024): a trace belongs to a user through its message's session. `get_trace` and
+`list_traces` show a viewer or analyst only their own, and an admin or auditor the tenant's. A
+trace's retrieved chunk ids are listed only when the caller's labels allow the chunk, so an auditor
+cannot learn which restricted documents a query touched.
 
 ## Production boot guard
 With `APP_ENV=prod` the app refuses to start (`create_app()` raises) when `PROVIDER=fake`, the
