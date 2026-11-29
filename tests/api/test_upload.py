@@ -4,6 +4,7 @@ from collections.abc import Iterator
 
 import pytest
 from test_policy_tables import dsn
+
 from tests.auth_helpers import TENANT_A, TENANT_B, bearer
 from tests.upload_helpers import TEXT, Env, body, make_env
 
