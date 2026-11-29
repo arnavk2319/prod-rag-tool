@@ -102,6 +102,16 @@ class SqlIndexVersionStore:
     async def measure(
         self, index_version: str, tenants: Iterable[str], *, dim: int, sample: int
     ) -> GateMeasures:
+        m = await self.measure_tenants(index_version, tenants, dim=dim, sample=sample)
+        m.unlisted_chunk_rows, m.unlisted_parent_rows = await self.measure_unlisted(
+            index_version, tenants
+        )
+        return m
+
+    async def measure_tenants(
+        self, index_version: str, tenants: Iterable[str], *, dim: int, sample: int
+    ) -> GateMeasures:
+        """The per-tenant reads: app role, RLS applies (no owner connection needed)."""
         m = GateMeasures()
         async with tx(self._dsn, role=self._role) as c:
             row = await (await c.execute(_VERSION, (index_version,))).fetchone()
@@ -129,6 +139,10 @@ class SqlIndexVersionStore:
             m.orphan_children += o["n"]
             m.parent_rows += p["parents"]
             m.parents_referenced += p["referenced"]
+        return m
+
+    async def measure_unlisted(self, index_version: str, tenants: Iterable[str]) -> tuple[int, int]:
+        """(chunk rows, parent rows) of tenants outside the policy. Owner connection only."""
         # Rows of tenants outside the policy are invisible to the per-tenant RLS reads above, so
         # count them once over the whole partition on the owner connection (`admin_dsn`, falling
         # back to `dsn`). Fail closed: if that connection is itself subject to RLS the count
@@ -146,9 +160,7 @@ class SqlIndexVersionStore:
             ).fetchone()
         if not u:
             raise RuntimeError("gate measurement returned no row")
-        m.unlisted_chunk_rows = u["chunks"]
-        m.unlisted_parent_rows = u["parents"]
-        return m
+        return int(u["chunks"]), int(u["parents"])
 
     async def record_gate_run(
         self, index_version: str, passed: bool, metrics: dict[str, Any]

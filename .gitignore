@@ -4,6 +4,7 @@ worktrees/
 test-results/
 
 # --- secrets and env
+.secrets/
 .env
 .env.*
 !.env.example

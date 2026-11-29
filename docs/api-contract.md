@@ -40,7 +40,7 @@ health; admin or auditor for the version list, the audit list and `audit:verify`
 - `GET|PUT /flags/{key}`: the only flag is `generation_enabled` (boolean), stored in `control_flags`.
   Unknown key 404, wrong value type 422. The chat path reads it with `sql_flags.generation_enabled`.
 - `GET /audit` lists the caller's tenant rows (RLS). `POST /audit:verify` recomputes the whole
-  cross-tenant chain on the owner connection (`DATABASE_ADMIN_URL`; 503 if unset) and returns only
+  cross-tenant chain in the `dbadmin` service (the API holds no owner credential, ADR-0010; 503 with `Retry-After` when it is down, 504 on no reply) and returns only
   `ok`, `checked` and `first_bad_seq`. CLI: `uv run rag-audit verify` (exit 0 intact, 1 broken).
 - `GET /system/health` returns one entry per service: api, postgres, redis, worker, mlflow,
   prometheus, grafana, ollama. `ServiceStatus` gained `not_started` (additive): the host does not
@@ -108,3 +108,9 @@ so the UI client and fixtures are unchanged. No new table or column.
   the Postgres trace writer. Tests replace `get_generation_service`.
 - Not in this ticket: `Idempotency-Key` replay on `create_message` (the header is declared, not
   enforced), per-user rate limits and the answer cache.
+
+## Privileged operations (ADR-0010)
+Four owner-only steps run in the `dbadmin` service, never in the API: the commit gate's cross-tenant count, version
+retention, partition creation (also requested by the ingest worker) and the audit chain check. The API sends a signed
+request over Redis and waits up to `ADMIN_RPC_TIMEOUT_S` (default 20 s). No `dbadmin` heartbeat or Redis down: 503
+`dependency_unavailable` with `Retry-After: 5`. No reply in time: 504. Routes and schemas are unchanged.

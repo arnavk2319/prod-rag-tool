@@ -76,6 +76,10 @@ Degraded successes are visible in the response (`answer_status`, `served_model`,
 | F-64 | Idempotency: same key, different body | Conflict regardless of lease state | 409 | `tests/chaos/test_kv_faults.py::test_different_body_is_still_a_conflict_during_takeover_window` |
 | F-65 | Idempotency: retry while the done write is pending | Still in flight: 409, no takeover, one execution | 409 then replay | `tests/chaos/test_kv_faults.py::test_retry_during_the_done_write_does_not_take_over_or_rerun` |
 | F-66 | Idempotency: outage-time completion, then another body under the key | Conflict, not executed | 409 | `tests/chaos/test_kv_faults.py::test_outage_completion_then_different_body_is_a_conflict` |
+| F-67 | Privileged-ops service (`dbadmin`) stopped: commit, audit verify or staging needs it | Refused before any work: 503 `dependency_unavailable` with `Retry-After: 5`; nothing enqueued, alias and audit untouched, retry is safe | 503 envelope, `Retry-After` | `tests/chaos/test_privileged_faults.py::test_dbadmin_stopped_is_503_with_retry_after_and_nothing_is_enqueued` |
+| F-68 | `dbadmin` alive but slow (no reply within `ADMIN_RPC_TIMEOUT_S`) | 504 `dependency_unavailable`; the request was enqueued but the route has changed nothing (the swap comes after the gate reply) | 504 envelope | `tests/chaos/test_privileged_faults.py::test_dbadmin_slow_is_504_dependency_unavailable` |
+| F-69 | Redis down while an admin call needs `dbadmin` | 503 with `Retry-After: 5`, no stack trace | 503 envelope | `tests/chaos/test_privileged_faults.py::test_redis_down_is_503_with_retry_after` |
+| F-70 | `dbadmin` outage during a commit gate | `measure` fails before the alias swap; alias unchanged, a retry writes a fresh `gate_runs` row | commit 503 | `tests/chaos/test_privileged_faults.py::test_commit_during_dbadmin_outage_leaves_the_alias_untouched` |
 
 ## Known defects
 

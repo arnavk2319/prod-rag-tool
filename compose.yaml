@@ -29,6 +29,10 @@ services:
     <<: *app
     # api is the only service that builds the shared image; worker and mlflow reuse it
     build: .
+    environment:
+      <<: *app-env
+      ADMIN_JOB_HMAC_KEY: ${ADMIN_JOB_HMAC_KEY:-dev-only-admin-hmac-key}
+      ADMIN_RPC_TIMEOUT_S: ${ADMIN_RPC_TIMEOUT_S:-20}
     command: ["uvicorn", "rag_platform.api.app:app", "--host", "0.0.0.0", "--port", "8000"]
     ports:
       - "${BIND_ADDR:-127.0.0.1}:${API_PORT:-8000}:8000"
@@ -43,11 +47,14 @@ services:
       start_period: 15s
     mem_limit: 512m
 
-  # PLACEHOLDER: no worker entrypoint exists yet (src/rag_platform/worker is empty). It idles so the
-  # service and its healthcheck are wired; replace `command` when the ingest worker lands.
+  # ingest worker: consumes the Redis stream and stages index versions (commit is an admin action)
   worker:
     <<: *app
-    command: ["python", "-c", "import time; print('worker placeholder: idle'); time.sleep(10**9)"]
+    command: ["python", "-m", "rag_platform.worker"]
+    environment:
+      <<: *app-env
+      ADMIN_JOB_HMAC_KEY: ${ADMIN_JOB_HMAC_KEY:-dev-only-admin-hmac-key}
+      ADMIN_RPC_TIMEOUT_S: ${ADMIN_RPC_TIMEOUT_S:-20}
     depends_on:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
@@ -58,6 +65,27 @@ services:
       retries: 3
       start_period: 10s
     mem_limit: 512m
+
+  # privileged DB work (ADR-0010): the only service holding the owner credential, and only as a file
+  # secret (written by `make secrets`). Runs four allow-listed operations for signed requests.
+  dbadmin:
+    <<: *app
+    command: ["python", "-m", "rag_platform.worker.privileged"]
+    environment:
+      <<: *app-env
+      ADMIN_JOB_HMAC_KEY: ${ADMIN_JOB_HMAC_KEY:-dev-only-admin-hmac-key}
+      DATABASE_ADMIN_URL_FILE: /run/secrets/rag_owner_dsn
+    secrets: [rag_owner_dsn]
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import rag_platform"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    mem_limit: 256m
 
   postgres:
     image: pgvector/pgvector:0.8.0-pg16
@@ -216,6 +244,11 @@ services:
 
 networks:
   ragnet:
+
+# dev only: a local 0644 file written by `make secrets`; production mounts the orchestrator's secret store
+secrets:
+  rag_owner_dsn:
+    file: ./.secrets/rag_owner_dsn
 
 volumes:
   pgdata:

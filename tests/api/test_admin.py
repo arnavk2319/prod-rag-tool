@@ -13,11 +13,11 @@ import pytest
 from fastapi import Depends, FastAPI
 
 from rag_platform.adapters import sql_audit, sql_flags, sql_version_reads
-from rag_platform.api.admin_deps import get_index_version_service
+from rag_platform.api.admin_deps import get_index_version_service, get_privileged_client
 from rag_platform.api.app import create_app
 from rag_platform.api.security import TenantContext, get_current_principal, tenant_session
 from rag_platform.auth.tokens import Principal
-from rag_platform.domain.errors import Conflict
+from rag_platform.domain.errors import Conflict, UpstreamUnavailable
 from rag_platform.services import system_health
 from rag_platform.services.index_versions import GateFailed
 
@@ -32,6 +32,20 @@ class FakeConn:
 
     async def commit(self) -> None:
         return None
+
+
+class FakeRpc:
+    """Stands in for the dbadmin channel: no Redis, no owner connection."""
+
+    def __init__(self, state: dict[str, Any]) -> None:
+        self.state = state
+        self.calls: list[str] = []
+
+    async def call(self, op: str, **_: Any) -> dict[str, Any]:
+        self.calls.append(op)
+        if self.state.get("rpc_down"):
+            raise UpstreamUnavailable("privileged worker is not running", retry_after=5)
+        return {"checked": 5, "first_bad": self.state.get("bad")}
 
 
 class FakeService:
@@ -95,18 +109,13 @@ def env(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         }
         return [row], None
 
-    async def verify_chain(dsn: str) -> tuple[int, int | None]:
-        return 5, state.get("bad")
-
     monkeypatch.setattr(sql_audit, "append", append)
     monkeypatch.setattr(sql_audit, "list_page", list_page)
-    monkeypatch.setattr(sql_audit, "verify_chain", verify_chain)
     monkeypatch.setattr(sql_version_reads, "get_version", get_version)
     monkeypatch.setattr(sql_version_reads, "list_versions", list_versions)
     monkeypatch.setattr(sql_version_reads, "live_parent", live_parent)
     monkeypatch.setattr(sql_flags, "get_flag", get_flag)
     monkeypatch.setattr(sql_flags, "put_flag", put_flag)
-    monkeypatch.setenv("DATABASE_ADMIN_URL", "postgresql://owner@db/x")
     return state
 
 
@@ -121,6 +130,7 @@ def app(env: dict[str, Any]) -> FastAPI:
 
     application.dependency_overrides[tenant_session] = fake_session
     application.dependency_overrides[get_index_version_service] = lambda: env["svc"]
+    application.dependency_overrides[get_privileged_client] = lambda: FakeRpc(env)
     return application
 
 
@@ -261,12 +271,12 @@ async def test_audit_verify_reports_first_bad_row(
     assert bad.json() == {"ok": False, "checked": 5, "first_bad_seq": 3}
 
 
-async def test_audit_verify_without_owner_dsn_is_503(
-    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+async def test_audit_verify_without_dbadmin_is_503_with_retry_after(
+    client: httpx.AsyncClient, env: dict[str, Any]
 ) -> None:
-    monkeypatch.delenv("DATABASE_ADMIN_URL")
+    env["rpc_down"] = True
     r = await client.post("/v1/admin/audit:verify", headers=bearer("admin"))
-    assert r.status_code == 503
+    assert r.status_code == 503 and r.headers["retry-after"] == "5"
 
 
 async def test_audit_list_hex_hash(client: httpx.AsyncClient) -> None:

@@ -19,6 +19,13 @@ class IngestSettings(BaseSettings):
     ingest_group: str = "ingest-workers"
     ingest_claim_idle_ms: int = Field(default=60_000, ge=0)
     embed_batch_size: int = Field(default=64, ge=1)
+    # privileged-ops channel (ADR-0010): shared HMAC key and the API's bounded wait
+    admin_job_hmac_key: str = ""
+    admin_rpc_timeout_s: float = Field(default=20.0, gt=0, le=25)
+    # dbadmin bounds: a hung handler must not block the single consumer (ADR-0010)
+    admin_handler_timeout_s: float = Field(default=25.0, gt=0, le=120)
+    admin_statement_timeout_ms: int = Field(default=15_000, ge=1000, le=120_000)
+    admin_lock_timeout_ms: int = Field(default=5_000, ge=100, le=60_000)
 
 
 @lru_cache
