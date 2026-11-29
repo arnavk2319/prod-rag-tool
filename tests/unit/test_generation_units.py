@@ -98,7 +98,11 @@ def test_fake_quote_still_rejected_and_short_quote_too() -> None:
     from rag_platform.services.generation.verifier import verify
 
     u = [PackedUnit("p1", "Meals are\n reimbursed up to $45\nper day.", ("c1",))]
-    ok = {"text": "t", "chunk_ids": ["p1"], "quote": "Meals are reimbursed up to $45 per day"}
+    ok = {
+        "text": "Meals reimbursed up to $45 per day",
+        "chunk_ids": ["p1"],
+        "quote": "Meals are reimbursed up to $45 per day",
+    }
     assert verify({"claims": [ok]}, u).ok
     fake = {**ok, "quote": "Guests may bring pets into the office"}
     assert not verify({"claims": [fake]}, u).ok

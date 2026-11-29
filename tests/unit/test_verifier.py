@@ -8,7 +8,9 @@ from rapidfuzz import fuzz
 from rag_platform.services.generation.verifier import (
     PackedUnit,
     citation_validity,
+    claim_grounded,
     lexical_groundedness,
+    numbers_in,
     verify,
 )
 
@@ -137,5 +139,5 @@ def test_never_passes_quote_that_is_not_near_substring(quote):
 @given(start=st.integers(0, 40), n=st.integers(8, 20))
 def test_verbatim_slice_passes(start, n):
     q = P1.text[start : start + n].strip()
-    if len(q) >= 8:
-        assert verify(payload(text="Refunds.", quote=q), CTX).status == "verified"
+    if len(q) >= 8 and claim_grounded(q, q) and numbers_in(q) <= numbers_in(P1.text):
+        assert verify(payload(text=q, quote=q), CTX).status == "verified"
