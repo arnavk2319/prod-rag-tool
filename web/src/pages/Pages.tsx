@@ -1,5 +1,4 @@
 import { Navigate, useOutletContext } from 'react-router';
-import { useDrawer } from '../components/DrawerContext';
 
 interface ShellContext {
   admin: boolean;
@@ -15,23 +14,6 @@ function Placeholder({ title, note }: { title: string; note: string }) {
   );
 }
 
-export function ChatPage() {
-  const { openDrawer } = useDrawer();
-  return (
-    <>
-      <Placeholder title="Chat" note="The chat screen arrives in T-029." />
-      <button
-        type="button"
-        className="mt-3 rounded-console-sm border border-edge bg-panel px-3 py-1.5"
-        onClick={() => openDrawer('Source', <p>Source passages appear here.</p>)}
-      >
-        Open drawer
-      </button>
-    </>
-  );
-}
-
-export const DocumentsPage = () => <Placeholder title="Documents" note="The documents screen arrives in T-029." />;
 export const TracesPage = () => <Placeholder title="Traces" note="The traces screen arrives in T-030." />;
 
 function AdminOnly({ title, note }: { title: string; note: string }) {
