@@ -30,7 +30,13 @@ A, B = "tenant-a", "tenant-b"
 
 # Tables allowed to carry tenant_id without a policy. Deliberately empty.
 EXCEPTIONS: frozenset[str] = frozenset()
-ALREADY_PROTECTED = {"chunks", "documents", "parent_chunks", "policy_documents"}
+ALREADY_PROTECTED = {
+    "chunks",
+    "documents",
+    "idempotency_keys",
+    "parent_chunks",
+    "policy_documents",
+}
 NEW_TABLES = [
     "raw_objects",
     "ingest_jobs",

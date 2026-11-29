@@ -19,10 +19,10 @@ from .schema_validator import validate
 SNAPSHOT = snap.SNAPSHOT
 OPS = snap.operations()
 ERROR_ENVELOPE = {"$ref": "#/components/schemas/ErrorEnvelope"}
-# Implemented by T-023 and T-027 (need a database); every other operation is still a 501 stub.
+# Implemented by T-023, T-026 and T-027 (need a database); every other operation is a 501 stub.
 REAL_OPS = {
     "login", "get_me", "create_chat", "list_chats", "get_chat", "get_message_trace",
-    "list_documents", "get_document", "get_trace",
+    "list_documents", "get_document", "get_trace", "create_document", "get_job",
     "list_index_versions", "commit_index_version", "rollback_index_version",
     "get_flag", "put_flag", "list_audit", "verify_audit", "get_system_health",
 }  # fmt: skip
