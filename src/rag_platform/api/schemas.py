@@ -80,6 +80,7 @@ class ServiceStatus(StrEnum):
     ok = "ok"
     degraded = "degraded"
     down = "down"
+    not_started = "not_started"
 
 
 class ServiceLink(BaseModel):
@@ -283,6 +284,18 @@ class TracePage(BaseModel):
     next_cursor: str | None
 
 
+class PolicySummary(BaseModel):
+    """Pipeline policy of an index version (ADR-0006); read from Postgres, no document content."""
+
+    change_kind: str
+    change_reason: str
+    embedder: str
+    chunker_version: str
+    status: str
+    policy_hash: str
+    mlflow_synced: bool
+
+
 class IndexVersion(BaseModel):
     version: str
     status: IndexVersionStatus
@@ -290,6 +303,7 @@ class IndexVersion(BaseModel):
     gate_metrics: dict[str, float]
     parent: str | None
     created_at: datetime
+    policy: PolicySummary | None = None
 
 
 class IndexVersionPage(BaseModel):

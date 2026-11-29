@@ -24,6 +24,9 @@ dependencies = [
     "uvicorn==0.54.0",
 ]
 
+[project.scripts]
+rag-audit = "rag_platform.cli.audit:main"
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
