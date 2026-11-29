@@ -45,7 +45,7 @@ async def list_versions(
 ) -> tuple[list[dict[str, Any]], str | None]:
     ts, version = _decode(cursor)
     # module-level constant SQL, values bound as parameters (no interpolation)
-    # nosemgrep: python.sqlalchemy.security.sqlalchemy-execute-raw-query
+    # nosemgrep: sqlalchemy-execute-raw-query
     cur = await conn.execute(_PAGE, (ts, ts, version, limit + 1))
     rows = await cur.fetchall()
     more = len(rows) > limit
@@ -55,7 +55,7 @@ async def list_versions(
 
 async def get_version(conn: Conn, index_version: str) -> dict[str, Any] | None:
     # module-level constant SQL, value bound as a parameter (no interpolation)
-    # nosemgrep: python.sqlalchemy.security.sqlalchemy-execute-raw-query
+    # nosemgrep: sqlalchemy-execute-raw-query
     cur = await conn.execute(_ONE, (index_version,))
     return await cur.fetchone()
 

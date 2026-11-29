@@ -32,6 +32,7 @@ seed:
 	uv run python -m rag_platform.auth.seed
 
 up-obs:
+	@./scripts/bootstrap-env.sh
 	PROVIDER=$${PROVIDER:-fake} docker compose --profile obs up -d --build --wait
 
 up-llm:
