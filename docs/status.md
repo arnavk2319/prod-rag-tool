@@ -166,6 +166,7 @@ Registered architecture decision records (ADRs) in `docs/decisions/`:
 | `ADR-0004-api-contract-and-versioning.md` | ADR-0004: API contract and versioning |
 | `ADR-0005-parent-child-chunking.md` | ADR-0005: Parent-child chunking |
 | `ADR-0006-pipeline-policy-gate.md` | ADR-0006 Pipeline policy gate |
+| `ADR-0007-web-dependencies.md` | ADR-0007 Web console dependencies |
 <!-- generated:adrs end -->
 
 ## 4. Decisions
