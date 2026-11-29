@@ -9,6 +9,7 @@ from rag_platform.adapters.kv import RedisKV
 from rag_platform.api.security import get_current_principal
 from rag_platform.auth.tokens import Principal
 from rag_platform.domain.kv import KV, ResilientKV
+from rag_platform.kv_settings import get_kv_settings
 from rag_platform.services.answer_cache import AnswerCache
 from rag_platform.services.request_limits import RequestLimits
 from rag_platform.settings import get_settings
@@ -18,12 +19,14 @@ def build_limits(
     primary: KV | None, *, cooldown_s: float = 15.0
 ) -> tuple[RequestLimits, AnswerCache]:
     s = get_settings()
-    kv = ResilientKV(primary, cooldown_s=cooldown_s)
+    ks = get_kv_settings()
+    kv = ResilientKV(primary, cooldown_s=cooldown_s, call_timeout_s=ks.kv_call_timeout_s)
     limits = RequestLimits(
         kv,
         user_rpm=s.rate_limit_user_rpm,
         tenant_rpm=s.rate_limit_tenant_rpm,
         daily_token_cap=s.user_daily_token_cap,
+        pending_lease_s=ks.idempotency_pending_lease_s,
     )
     return limits, AnswerCache(kv, s.cache_ttl_s)
 
