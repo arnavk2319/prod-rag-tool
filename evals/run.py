@@ -23,6 +23,7 @@ from evals.metrics_answer import answer_cases
 from evals.metrics_answer import evaluate as answer_evaluate
 from evals.metrics_chunking import chunk_determinism, orphan_children
 from evals.metrics_data import index_metrics, quarantine_metrics
+from evals.metrics_generation import evaluate as generation_evaluate
 from evals.metrics_leak import evaluate as leak_evaluate
 from evals.metrics_pii import evaluate as pii_evaluate
 from evals.metrics_policy import evaluate as policy_evaluate
@@ -134,6 +135,8 @@ def proposed_section(root: Path, pii: dict[str, Any], determinism: float) -> dic
     metrics: dict[str, float] = dict(ret["metrics"])
     metrics.update({f"{k}": float(v) for k, v in ret["hard_zero"].items()})
     abst = abstention_evaluate(root)
+    gen = generation_evaluate(root)
+    metrics.update(gen["gate"]["metrics"])  # gated against evals/thresholds.json
     metrics["pii_recall"] = pii["metrics"]["pii_recall"]
     metrics["pii_leak"] = float(pii["hard_zero"]["pii_leak"])
     metrics["chunk_determinism"] = determinism
@@ -148,10 +151,19 @@ def proposed_section(root: Path, pii: dict[str, Any], determinism: float) -> dic
         "splits": ret["splits"],
         "min_score": ret["min_score"],
         "metrics": metrics,
-        "tune_metrics": ret["tune_metrics"],
+        "tune_metrics": {**ret["tune_metrics"], **gen["tune"]["metrics"]},
         # Reported, not gated: abstain_recall / false_abstain are in `_pending_metrics` and the
         # measured gate values are below the proposed thresholds (see T-019 findings).
         "answer_metrics": {"gate": abst["gate"], "tune": abst["tune"]},
+        # Per-class counts with Wilson 95% intervals for every answer/safety metric, from real
+        # GenerationService output (hostile tier + fake-extractive). `reported` is not gated.
+        "answer_eval": {
+            "chain": gen["chain"],
+            "probes": gen["probes"],
+            "pii_seeds": gen["pii_seeds"],
+            "gate": {"classes": gen["gate"]["classes"], "reported": gen["gate"]["reported"]},
+            "tune": {"classes": gen["tune"]["classes"], "reported": gen["tune"]["reported"]},
+        },
         "classes": ret["classes"],
         "hard_zero": ret["hard_zero"],
         "index": {k: idx[k] for k in ("gate_passed", "gate_failures", "rows")},

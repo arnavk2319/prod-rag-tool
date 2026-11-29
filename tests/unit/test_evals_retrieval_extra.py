@@ -141,15 +141,23 @@ def test_check_proposed_each_retrieval_gate_below_threshold_fails() -> None:
 def test_check_proposed_skips_only_pending() -> None:
     report, thr = _report_and_thr()
     pending = set(thr["_pending_metrics"])
-    assert pending and not (pending & set(report[section_key()]["metrics"]))
+    metrics = report[section_key()]["metrics"]
+    # T-021 now computes several pending metrics; those present are gated (below), the rest are
+    # still skipped while absent (abstain_recall etc. are reported, not gated).
+    absent = pending - set(metrics)
+    assert absent and "abstain_recall" in absent
+    assert check.check_proposed(report, thr, section_key()) == []
+    lowered = copy.deepcopy(report)
+    lowered[section_key()]["metrics"]["citation_support"] = 0.0
+    assert any("citation_support" in e for e in check.check_proposed(lowered, thr, section_key()))
     # a non-pending thresholded metric that is missing is an error
     bad = copy.deepcopy(report)
     del bad[section_key()]["metrics"]["mrr"]
     assert any("mrr" in e for e in check.check_proposed(bad, thr, section_key()))
     # un-listing a pending metric makes its absence an error
     thr2 = copy.deepcopy(thr)
-    thr2["_pending_metrics"] = [m for m in thr["_pending_metrics"] if m != "citation_validity"]
-    assert any("citation_validity" in e for e in check.check_proposed(report, thr2, section_key()))
+    thr2["_pending_metrics"] = [m for m in thr["_pending_metrics"] if m != "avg_steps"]
+    assert any("avg_steps" in e for e in check.check_proposed(report, thr2, section_key()))
 
 
 def test_proposed_never_replaces_approved_thresholds(tmp_path: Path) -> None:
