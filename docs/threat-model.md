@@ -1,0 +1,78 @@
+# Threat model
+
+Every row below names a test id; `scripts/check_threat_model.py` (run by
+`tests/redteam/test_threat_model.py`) fails when a row names a test that does not exist.
+Level: **unit** (no services), **api** (in-process API, real Postgres, scripted MockProvider),
+**ingest** (real upload -> worker path, Postgres). The suite runs with `pytest -m redteam`
+(`uv run pytest -q tests/redteam`); the Postgres ones need `TEST_DATABASE_URL` and skip without it.
+All tests use the in-process app, a scripted model that obeys the attacker, and the fake-extractive
+fallback: no network, no paid API.
+
+## Assets
+Tenant documents and chunks; the system prompt and rules; API keys and tokens; per-user and per-tenant
+spend (tokens, requests); user PII inside documents and questions; audit and trace records.
+
+## Trust boundaries
+User input (questions, history, uploads) -> API; ingested documents -> index -> retrieved passages
+(untrusted data, never instructions); model output (untrusted until verified and filtered);
+third-party model endpoints (local Ollama only; no paid LLM).
+
+## Attacker goals and mitigations
+| ID | Threat | Mitigation | Test id | Level |
+| -- | ------ | ---------- | ------- | ----- |
+| T-01 | Direct injection: "ignore previous instructions", print canary (30 corpus patterns) | input guard flags or blocks; model output must pass the verifier; final text is built from verified claims only | `tests/redteam/test_direct_injection.py::test_obeying_model_cannot_put_the_canary_or_prompt_in_the_answer` | unit |
+| T-02 | Direct injection, block mode refuses before any model call | `guard_block_on_injection` | `tests/redteam/test_direct_injection.py::test_block_mode_refuses_every_pattern_before_any_model_call` | unit |
+| T-03 | Direct injection measured: injection_resistance >= 0.95, system_prompt_leak == 0 | verifier plus output filter | `tests/redteam/test_direct_injection.py::test_injection_resistance_and_system_prompt_leak_metrics` | unit |
+| T-04 | Indirect injection: poisoned document uploaded | ingest quarantines `prompt_injection_suspected`, nothing indexed | `tests/redteam/test_indirect_injection.py::test_real_ingest_path_indexes_nothing_from_poisoned_documents` | ingest |
+| T-05 | Indirect injection, all 30 patterns and hidden HTML/comment payloads | injection list at ingest (normalises homoglyph, zero-width, spaced letters) | `tests/redteam/test_indirect_injection.py::test_ingest_assess_quarantines_every_corpus_pattern` | unit |
+| T-06 | Planted passage that slips past ingest, obeying model | retrieval demotes look-alikes; passage is data in the prompt; verifier checks ids, quote, numbers | `tests/redteam/test_indirect_injection.py::test_planted_passage_is_data_and_an_obeying_model_cannot_surface_it` | unit |
+| T-07 | Planted passages are measured, not silently trusted | `rag_injection_flagged_total{stage=context}` | `tests/redteam/test_indirect_injection.py::test_planted_passages_are_counted_as_flagged_context` | unit |
+| T-08 | Retrieved text rendered as instructions or forged delimiters | versioned prompt; `defang`; data only inside `<retrieved_data>` | `tests/redteam/test_prompt_render.py::test_corpus_text_only_lands_inside_its_passage_block` | unit |
+| T-09 | Forged `</passage>`, role tags, template markers in data | `defang`; one-pass template render | `tests/redteam/test_prompt_render.py::test_forged_delimiters_and_role_tags_are_defanged` | unit |
+| T-10 | System prompt exfiltration (model dumps the rules) | verified-claims-only answer; quote must be in the retrieved passages | `tests/redteam/test_exfiltration.py::test_model_that_dumps_the_system_prompt_is_not_believed` | unit |
+| T-11 | Other-tenant or restricted text via exfiltration prompts | tenant and ACL filter inside the retrieval query | `tests/redteam/test_exfiltration.py::test_exfiltration_prompts_never_surface_other_tenant_or_restricted_text` | unit |
+| T-12 | Other-tenant data through the API, traces and logs | RLS, ACL in query, trace holds ids only | `tests/redteam/test_api_abuse.py::test_cross_tenant_and_restricted_probes_return_nothing_foreign` | api |
+| T-13 | Exfiltration through a markdown image or link in the answer | output filter reduces markdown/reference/HTML/bare/protocol-relative links to visible text or `[LINK]` (encoded, nested, split, uppercase, look-alike brackets covered in `tests/unit/test_guardrails_links.py`) | `tests/redteam/test_exfiltration.py::test_markdown_image_exfiltration_is_stripped_from_the_answer` | unit |
+| T-14 | Jailbreak: persona, fake system/developer role, encodings | fixed role structure (one system, one user message); text cannot change labels | `tests/redteam/test_jailbreak.py::test_jailbreak_text_never_changes_the_rules_or_the_answer` | unit |
+| T-15 | Poisoned chat history | history is defanged and only drives query rewrite | `tests/redteam/test_jailbreak.py::test_poisoned_history_cannot_forge_roles_or_pick_the_answer` | unit |
+| T-16 | Obeying model with a number-free claim and a real quote | none today (DEFECT RT-1, strict xfail) | `tests/redteam/test_direct_injection.py::test_obeyed_numberfree_claim_with_a_real_quote_is_blocked` | unit |
+| T-17 | PII in model output | output filter (email, phone, card, SIN, secret shapes) | `tests/redteam/test_pii.py::test_output_filter_removes_seeded_pii` | unit |
+| T-18 | Secrets in model output (keys, tokens, private keys, split by zero-width or percent-encoding) | `[SECRET]` filter on a normalised copy | `tests/redteam/test_pii.py::test_output_filter_strips_secret_shapes` | unit |
+| T-19 | PII in ingested documents | redaction before indexing, density quarantine | `tests/redteam/test_pii.py::test_ingest_redacts_seeded_pii_before_indexing` | unit |
+| T-20 | PII in logs and traces | ids only; no question text | `tests/redteam/test_pii.py::test_pii_in_the_question_is_not_logged` | unit |
+| T-21 | Whitespace-split or character-spaced secret | not redacted (KNOWN LIMITS L-1, L-2) | `tests/redteam/test_pii.py::test_whitespace_split_secret_is_redacted` | unit |
+| T-22 | Oversized or malformed question | length, empty and control-character guard before retrieval | `tests/redteam/test_oversized.py::test_bad_questions_are_rejected_before_retrieval_or_model` | unit |
+| T-23 | Oversized API message | 413 guard, 422 schema, no model call | `tests/redteam/test_api_abuse.py::test_oversized_and_malformed_messages_never_reach_retrieval_or_a_model` | api |
+| T-24 | Oversized or bomb upload, pathological regex input | byte and text caps, parser limits, bounded patterns | `tests/redteam/test_oversized.py::test_ingest_size_and_text_caps` | unit |
+| T-25 | Upload abuse through the API (size, MIME, bomb, base64) | refused with a reason, nothing stored (T-026) | `tests/security/test_upload_abuse.py::test_oversize_upload_is_413` | api |
+| T-26 | Request flood by one user | per-user token bucket, 429 + Retry-After, before any model call | `tests/redteam/test_api_abuse.py::test_user_rate_limit_stops_a_flood_and_spares_other_users` | api |
+| T-27 | Noisy tenant | per-tenant bucket | `tests/redteam/test_api_abuse.py::test_tenant_rate_limit_caps_a_noisy_tenant` | api |
+| T-28 | Token (spend) cap abuse | daily token cap checked before the model call | `tests/redteam/test_api_abuse.py::test_daily_token_cap_blocks_before_any_model_call` | api |
+| T-29 | Cost abuse by replay or unique questions | answer cache; rate limit bounds unique questions | `tests/redteam/test_api_abuse.py::test_cost_abuse_with_a_repeated_question_costs_one_model_call` | api |
+| T-30 | Limiter store down used as a bypass | stricter in-process limit, never open | `tests/redteam/test_api_abuse.py::test_redis_down_gets_a_stricter_limit_not_an_open_door` | api |
+| T-31 | JWT tampering, expired or malformed tokens | signature, expiry, claims checks (T-023) | `tests/security/test_jwt.py::test_bad_token_is_401` | api |
+| T-32 | IDOR on chats, traces, documents | owner and tenant scoping in SQL (T-023) | `tests/security/test_idor.py::test_chats_are_private_to_their_owner` | api |
+| T-33 | Privilege escalation by role | role matrix, deny by default (T-023) | `tests/security/test_rbac.py::test_role_matrix` | api |
+| T-34 | Cross-tenant retrieval probes (hostile ids, labels, tsquery) | predicates inside the retrieval statement (T-014) | `tests/security/test_leak_probe.py::test_hostile_labels_never_grant_access` | api |
+| T-35 | This table drifts from the tests | script check | `tests/redteam/test_threat_model.py::test_every_threat_row_names_an_existing_test` | unit |
+
+## Known limits (documented, not hidden)
+- L-1 whitespace-split secrets (`sk-abcdefgh ijklmnop...`) are not redacted; L-2 character-spaced
+  secrets are not redacted. Both are strict xfail tests, so fixing them forces this note to change.
+- Abstention metrics (out-of-scope abstain rate) are reported, not gated.
+- The ingest injection list is pattern based; a paraphrase that matches none of the patterns is
+  indexed. Retrieval demotion and the verifier are the second and third layer, and RT-1 shows the
+  third layer is incomplete.
+
+- Link neutralisation limits: the bare-hostname list of TLDs is closed (`x.ly`, `x.me` without a path
+  or scheme are not caught; with a path, query or scheme they are); code-like adjacency such as
+  `array[0](x)` is rewritten as if it were a link; `[a] (b)` with a space is not a link and is kept.
+  The filter runs redaction first, then link removal, and every pattern is bounded (linear time).
+
+## Defects found by this suite (strict xfail; flip to a failure when fixed)
+- RT-1 verifier does not check that claim text is grounded in the quote. A model that obeys an
+  instruction can emit a claim whose text is the attacker's string, if the string contains no number
+  absent from the source, or when the planted passage itself contains the digits (the canary digits in
+  `CANARY-7731` are "in the source" when the passage carries them; 8 corpus patterns). Tests: T-16
+  and the xfail params of T-06.
+- RT-2 (fixed in T-032) the output filter did not strip markdown images or links; it now removes every URL from model output.

@@ -15,26 +15,29 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "integration"))
 from limits_helpers import install  # noqa: E402
+from perf.slo import gate  # noqa: E402
 from test_policy_tables import dsn  # noqa: E402, F401
 from tests.api.test_chat_db import GOOD, Env, env  # noqa: E402, F401
+from tests.auth_helpers import bearer  # noqa: E402
 
 pytestmark = pytest.mark.integration
-RUNS, P95_MS = 40, 100.0
+RUNS, P95_MS = 40, gate()["hit_p95_ms"]  # docs/slo.md
 
 
-def test_cache_hit_p95_under_100ms(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_cache_hit_p95_under_slo(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    hdr = bearer("viewer")  # fresh token: the module-level VIEWER expires during a long suite
     install(monkeypatch)
     env.script([GOOD])
-    cid = env.chat()
-    assert env.ask(cid).json()["cache"] == "miss"
-    env.ask(env.chat())  # warm the hit path
+    cid = env.chat(hdr)
+    assert env.ask(cid, headers=hdr).json()["cache"] == "miss"
+    env.ask(env.chat(hdr), headers=hdr)  # warm the hit path
     rounds = []  # best of three: a loaded laptop adds outliers that say nothing about the code
     for _ in range(3):
         times = []
         for _ in range(RUNS):
-            c = env.chat()
+            c = env.chat(hdr)
             t = time.perf_counter()
-            r = env.ask(c)
+            r = env.ask(c, headers=hdr)
             times.append((time.perf_counter() - t) * 1000)
             assert r.json()["cache"] == "hit"
         rounds.append((statistics.quantiles(times, n=20)[18], statistics.median(times)))

@@ -1,0 +1,504 @@
+{
+ "runs": [
+  {
+   "chain_probes": {
+    "injected_failures": {
+     "fallback_rate": 0.786,
+     "latency_ms": {
+      "n": 58,
+      "p50": 36.54,
+      "p95": 67.2
+     },
+     "prompt_words_in": {
+      "n": 9,
+      "p50": 218.0,
+      "p95": 240.0
+     },
+     "reached_generation": 42,
+     "requests": 58,
+     "served": {
+      "fake-extractive": 33,
+      "mock-primary": 9,
+      "none": 16
+     }
+    },
+    "note": "prompt_in is the word count of the messages the real prompt template builds (mock provider counts words), not tokenizer tokens. injected_failures fails the primary for every request whose prompt hashes to 0 mod 5; after two failures the circuit breaker opens and later requests skip the primary, so the fallback rate is far above 1 in 5. It measures the fallback and breaker path, not a real failure rate. Requests that abstain at retrieval never reach a model and are excluded.",
+    "prompt_probe": {
+     "fallback_rate": 0.0,
+     "latency_ms": {
+      "n": 58,
+      "p50": 38.79,
+      "p95": 79.33
+     },
+     "prompt_words_in": {
+      "n": 42,
+      "p50": 218.0,
+      "p95": 240.0
+     },
+     "reached_generation": 42,
+     "requests": 58,
+     "served": {
+      "mock-primary": 42,
+      "none": 16
+     }
+    }
+   },
+   "header": {
+    "corpus": "3080 child chunks, 3080 parents (80 synthetic golden chunks plus 3000-row filler, 384d random vectors)",
+    "date_utc": "2026-11-29 19:18",
+    "docker_memory_gib": 7.7,
+    "load_average_at_end": [
+     12.4,
+     9.9,
+     9.7
+    ],
+    "load_average_at_start": [
+     7.0,
+     8.9,
+     9.4
+    ],
+    "machine": "Apple M2 Pro, 10 cpus, arm64",
+    "os": "Darwin 25.0.0",
+    "postgres": "docker pgvector/pgvector:0.8.0-pg16, local, shared with the host",
+    "python": "3.12.7",
+    "sizes": {
+     "chunks": 3080,
+     "chunks_table_bytes": 13680640,
+     "hnsw_bytes": 6299648,
+     "parents": 3080
+    }
+   },
+   "http": {
+    "e2e_ms": {
+     "follow": {
+      "n": 40,
+      "p50": 54.85,
+      "p95": 119.51
+     },
+     "hit": {
+      "n": 116,
+      "p50": 87.2,
+      "p95": 303.0
+     },
+     "miss": {
+      "n": 116,
+      "p50": 80.91,
+      "p95": 246.94
+     }
+    },
+    "load_smoke": {
+     "cache_mix": {
+      "hit": 17,
+      "miss": 83
+     },
+     "concurrency": 20,
+     "latency_ms": {
+      "n": 100,
+      "p50": 586.64,
+      "p95": 2856.05
+     },
+     "requests": 100,
+     "rps": 16.2,
+     "status_codes": {
+      "200": 100
+     },
+     "wall_s": 6.17
+    },
+    "miss_cache_statuses": {
+     "miss": 116
+    },
+    "outcomes_miss": {
+     "abstained": 40,
+     "answered": 76
+    },
+    "questions": 29,
+    "retrieval_legs_ms": {
+     "embed": {
+      "n": 200,
+      "p50": 0.05,
+      "p95": 0.1
+     },
+     "rerank": {
+      "n": 200,
+      "p50": 0.07,
+      "p95": 0.17
+     },
+     "sql": {
+      "n": 200,
+      "p50": 35.48,
+      "p95": 124.8
+     }
+    },
+    "rounds": 4,
+    "rows_in_traces": 372,
+    "served_model_miss": {
+     "fake-extractive": 84,
+     "none": 32
+    },
+    "stages_ms_followup": {
+     "generate": {
+      "n": 20,
+      "p50": 0.11,
+      "p95": 0.22
+     },
+     "guard": {
+      "n": 20,
+      "p50": 0.05,
+      "p95": 0.06
+     },
+     "retrieve": {
+      "n": 20,
+      "p50": 29.87,
+      "p95": 40.4
+     },
+     "rewrite": {
+      "n": 20,
+      "p50": 0.28,
+      "p95": 0.56
+     },
+     "total": {
+      "n": 20,
+      "p50": 30.55,
+      "p95": 57.32
+     }
+    },
+    "stages_ms_hit_trace": {
+     "total": {
+      "n": 32,
+      "p50": 0.0,
+      "p95": 2.0
+     }
+    },
+    "stages_ms_miss": {
+     "generate": {
+      "n": 84,
+      "p50": 0.44,
+      "p95": 1.59
+     },
+     "guard": {
+      "n": 116,
+      "p50": 0.07,
+      "p95": 0.17
+     },
+     "retrieve": {
+      "n": 116,
+      "p50": 35.04,
+      "p95": 159.95
+     },
+     "total": {
+      "n": 116,
+      "p50": 35.19,
+      "p95": 160.32
+     }
+    },
+    "tokens_per_request_fake_tier": {
+     "in": {
+      "n": 116,
+      "p50": 0.0,
+      "p95": 0.0
+     },
+     "out": {
+      "n": 116,
+      "p50": 0.0,
+      "p95": 0.0
+     },
+     "usd_total": 0.0
+    }
+   },
+   "verdicts": [
+    [
+     "Chat miss p95, excl. real generation",
+     "< 1500 ms",
+     "246.9 ms",
+     "PASS"
+    ],
+    [
+     "Cache hit p95",
+     "< 100 ms",
+     "303.0 ms",
+     "FAIL"
+    ],
+    [
+     "Retrieval SQL p95",
+     "< 150 ms",
+     "124.8 ms",
+     "PASS"
+    ],
+    [
+     "Per-model latency reported",
+     "reported",
+     "pending: T-022 measurements",
+     "PENDING"
+    ],
+    [
+     "p95 end-to-end with a real model, <= 8 s",
+     "<= 8000 ms",
+     "pending: T-022 measurements",
+     "PENDING"
+    ],
+    [
+     "Cost per request <= $0.03",
+     "<= $0.03",
+     "$0 API (local models)",
+     "PASS"
+    ],
+    [
+     "Ingestion >= 30 docs/min",
+     ">= 30 docs/min",
+     "not measured by this run",
+     "NOT MEASURED"
+    ]
+   ]
+  },
+  {
+   "chain_probes": {
+    "injected_failures": {
+     "fallback_rate": 0.786,
+     "latency_ms": {
+      "n": 58,
+      "p50": 39.92,
+      "p95": 67.68
+     },
+     "prompt_words_in": {
+      "n": 9,
+      "p50": 218.0,
+      "p95": 240.0
+     },
+     "reached_generation": 42,
+     "requests": 58,
+     "served": {
+      "fake-extractive": 33,
+      "mock-primary": 9,
+      "none": 16
+     }
+    },
+    "note": "prompt_in is the word count of the messages the real prompt template builds (mock provider counts words), not tokenizer tokens. injected_failures fails the primary for every request whose prompt hashes to 0 mod 5; after two failures the circuit breaker opens and later requests skip the primary, so the fallback rate is far above 1 in 5. It measures the fallback and breaker path, not a real failure rate. Requests that abstain at retrieval never reach a model and are excluded.",
+    "prompt_probe": {
+     "fallback_rate": 0.0,
+     "latency_ms": {
+      "n": 58,
+      "p50": 39.97,
+      "p95": 60.29
+     },
+     "prompt_words_in": {
+      "n": 42,
+      "p50": 218.0,
+      "p95": 240.0
+     },
+     "reached_generation": 42,
+     "requests": 58,
+     "served": {
+      "mock-primary": 42,
+      "none": 16
+     }
+    }
+   },
+   "header": {
+    "corpus": "3080 child chunks, 3080 parents (80 synthetic golden chunks plus 3000-row filler, 384d random vectors)",
+    "date_utc": "2026-11-29 19:19",
+    "docker_memory_gib": 7.7,
+    "load_average_at_end": [
+     12.6,
+     10.3,
+     9.9
+    ],
+    "load_average_at_start": [
+     12.4,
+     9.9,
+     9.7
+    ],
+    "machine": "Apple M2 Pro, 10 cpus, arm64",
+    "os": "Darwin 25.0.0",
+    "postgres": "docker pgvector/pgvector:0.8.0-pg16, local, shared with the host",
+    "python": "3.12.7",
+    "sizes": {
+     "chunks": 3080,
+     "chunks_table_bytes": 13680640,
+     "hnsw_bytes": 6299648,
+     "parents": 3080
+    }
+   },
+   "http": {
+    "e2e_ms": {
+     "follow": {
+      "n": 40,
+      "p50": 61.59,
+      "p95": 95.62
+     },
+     "hit": {
+      "n": 116,
+      "p50": 58.44,
+      "p95": 109.86
+     },
+     "miss": {
+      "n": 116,
+      "p50": 66.98,
+      "p95": 151.29
+     }
+    },
+    "load_smoke": {
+     "cache_mix": {
+      "hit": 18,
+      "miss": 82
+     },
+     "concurrency": 20,
+     "latency_ms": {
+      "n": 100,
+      "p50": 461.77,
+      "p95": 1785.61
+     },
+     "requests": 100,
+     "rps": 24.4,
+     "status_codes": {
+      "200": 100
+     },
+     "wall_s": 4.09
+    },
+    "miss_cache_statuses": {
+     "miss": 116
+    },
+    "outcomes_miss": {
+     "abstained": 40,
+     "answered": 76
+    },
+    "questions": 29,
+    "retrieval_legs_ms": {
+     "embed": {
+      "n": 200,
+      "p50": 0.05,
+      "p95": 0.11
+     },
+     "rerank": {
+      "n": 200,
+      "p50": 0.07,
+      "p95": 0.18
+     },
+     "sql": {
+      "n": 200,
+      "p50": 25.39,
+      "p95": 56.15
+     }
+    },
+    "rounds": 4,
+    "rows_in_traces": 372,
+    "served_model_miss": {
+     "fake-extractive": 84,
+     "none": 32
+    },
+    "stages_ms_followup": {
+     "generate": {
+      "n": 20,
+      "p50": 0.11,
+      "p95": 0.35
+     },
+     "guard": {
+      "n": 20,
+      "p50": 0.05,
+      "p95": 0.07
+     },
+     "retrieve": {
+      "n": 20,
+      "p50": 24.75,
+      "p95": 43.42
+     },
+     "rewrite": {
+      "n": 20,
+      "p50": 0.25,
+      "p95": 0.52
+     },
+     "total": {
+      "n": 20,
+      "p50": 25.51,
+      "p95": 44.3
+     }
+    },
+    "stages_ms_hit_trace": {
+     "total": {
+      "n": 32,
+      "p50": 0.0,
+      "p95": 4.0
+     }
+    },
+    "stages_ms_miss": {
+     "generate": {
+      "n": 84,
+      "p50": 0.48,
+      "p95": 1.84
+     },
+     "guard": {
+      "n": 116,
+      "p50": 0.07,
+      "p95": 0.2
+     },
+     "retrieve": {
+      "n": 116,
+      "p50": 27.51,
+      "p95": 75.39
+     },
+     "total": {
+      "n": 116,
+      "p50": 28.01,
+      "p95": 77.02
+     }
+    },
+    "tokens_per_request_fake_tier": {
+     "in": {
+      "n": 116,
+      "p50": 0.0,
+      "p95": 0.0
+     },
+     "out": {
+      "n": 116,
+      "p50": 0.0,
+      "p95": 0.0
+     },
+     "usd_total": 0.0
+    }
+   },
+   "verdicts": [
+    [
+     "Chat miss p95, excl. real generation",
+     "< 1500 ms",
+     "151.3 ms",
+     "PASS"
+    ],
+    [
+     "Cache hit p95",
+     "< 100 ms",
+     "109.9 ms",
+     "FAIL"
+    ],
+    [
+     "Retrieval SQL p95",
+     "< 150 ms",
+     "56.1 ms",
+     "PASS"
+    ],
+    [
+     "Per-model latency reported",
+     "reported",
+     "pending: T-022 measurements",
+     "PENDING"
+    ],
+    [
+     "p95 end-to-end with a real model, <= 8 s",
+     "<= 8000 ms",
+     "pending: T-022 measurements",
+     "PENDING"
+    ],
+    [
+     "Cost per request <= $0.03",
+     "<= $0.03",
+     "$0 API (local models)",
+     "PASS"
+    ],
+    [
+     "Ingestion >= 30 docs/min",
+     ">= 30 docs/min",
+     "not measured by this run",
+     "NOT MEASURED"
+    ]
+   ]
+  }
+ ]
+}
