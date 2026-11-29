@@ -5,13 +5,17 @@ set, RLS on) and still filters by tenant and owner explicitly: RLS is the backst
 only check. A miss returns None; the route turns it into 404 so existence is never revealed.
 """
 
+import re
 import uuid
 from typing import Any
 
 import psycopg
 
+from rag_platform.services.generation.trace import clean_trace_id, row_key
+
 Conn = psycopg.AsyncConnection[dict[str, Any]]
 Row = dict[str, Any]
+_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
 
 async def create_session(conn: Conn, tenant_id: str, user_id: str) -> Row:
@@ -41,12 +45,17 @@ async def get_session(conn: Conn, tenant_id: str, user_id: str, session_id: str)
     return await cur.fetchone()
 
 
+# The stored key is tenant-scoped (`row_key`); callers see the id they supplied (`llm.trace_id`),
+# falling back to the stored key for rows written before that (the computed column wins).
+_TRACE_COLS = "t.*, coalesce(t.llm->>'trace_id', t.trace_id) AS trace_id"
+
+
 async def get_message_trace(
     conn: Conn, tenant_id: str, user_id: str, session_id: str, message_id: str
 ) -> Row | None:
     """The trace of one message, only if the message sits in a session the user owns."""
     cur = await conn.execute(
-        "SELECT t.* FROM request_traces t "
+        f"SELECT {_TRACE_COLS} FROM request_traces t "  # noqa: S608
         "JOIN chat_messages m ON m.message_id = t.message_id AND m.tenant_id = t.tenant_id "
         "JOIN chat_sessions s ON s.session_id = m.session_id AND s.tenant_id = m.tenant_id "
         "WHERE t.tenant_id = %s AND s.user_id = %s AND s.session_id = %s AND m.message_id = %s",
@@ -56,16 +65,22 @@ async def get_message_trace(
 
 
 async def get_trace(conn: Conn, tenant_id: str, trace_id: str) -> Row | None:
+    """By the caller-visible id; an id that could never have been stored matches nothing new."""
+    if not _ID.fullmatch(trace_id):
+        return None
     cur = await conn.execute(
-        "SELECT * FROM request_traces WHERE tenant_id = %s AND trace_id = %s",
-        (tenant_id, trace_id),
+        f"SELECT {_TRACE_COLS} FROM request_traces t "  # noqa: S608
+        "WHERE t.tenant_id = %s AND (t.trace_id = %s "
+        "OR (t.trace_id = %s AND t.llm->>'trace_id' IS NULL))",
+        (tenant_id, row_key(tenant_id, clean_trace_id(trace_id)), trace_id),
     )
     return await cur.fetchone()
 
 
 async def list_traces(conn: Conn, tenant_id: str, limit: int) -> list[Row]:
     cur = await conn.execute(
-        "SELECT * FROM request_traces WHERE tenant_id = %s ORDER BY at DESC, trace_id LIMIT %s",
+        f"SELECT {_TRACE_COLS} FROM request_traces t WHERE t.tenant_id = %s "  # noqa: S608
+        "ORDER BY t.at DESC, t.trace_id LIMIT %s",
         (tenant_id, limit),
     )
     return list(await cur.fetchall())

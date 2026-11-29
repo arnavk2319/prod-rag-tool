@@ -26,6 +26,7 @@ from rag_platform.generation_settings import GenerationSettings
 from rag_platform.llm import ChainConfig, LLMClient, MockProvider
 from rag_platform.services.generation import fake_extractive
 from rag_platform.services.generation.service import GenerationService
+from rag_platform.services.generation.trace import attempt_dict
 from rag_platform.services.generation.verifier import (
     PackedUnit,
     VerifyResult,
@@ -99,3 +100,32 @@ def abstention(root: Path) -> dict[str, dict[str, float]]:
         "gate": _abstain_rates(select_split(cases, "gate"), abstained),
         "tune": _abstain_rates(select_split(cases, "tune"), abstained),
     }
+
+
+def answer_cases(root: Path) -> dict[str, dict[str, Any]]:
+    """Per smoke case: outcome, served_model ("none" when no model answered) and attempts, from
+    the real generation service with the fake-only chain. Deterministic: no model, no clock
+    values (the fake tier reports latency 0)."""
+    gold = golden_dir(root)
+    corpus = load_corpus(gold / "corpus.yaml")
+    cases = load_cases(gold / "smoke.yaml", corpus)
+    svc = _fake_only_service(corpus, read_min_score(root)[0])
+
+    async def go() -> dict[str, dict[str, Any]]:
+        out: dict[str, dict[str, Any]] = {}
+        for c in cases:
+            r = await svc.answer(
+                c.question,
+                tenant_id=c.tenant,
+                user_labels=corpus.roles[c.role],
+                as_of=corpus.as_of,
+            )
+            out[c.id] = {
+                "outcome": r.outcome,
+                "served_model": r.versions.served_model or "none",
+                "attempts": [attempt_dict(a) for a in r.attempts],
+            }
+        return out
+
+    with capture_logs():
+        return asyncio.run(go())

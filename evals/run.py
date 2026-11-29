@@ -19,6 +19,7 @@ from evals.lib import (
     write_report,
 )
 from evals.metrics_answer import abstention as abstention_evaluate
+from evals.metrics_answer import answer_cases
 from evals.metrics_answer import evaluate as answer_evaluate
 from evals.metrics_chunking import chunk_determinism, orphan_children
 from evals.metrics_data import index_metrics, quarantine_metrics
@@ -156,6 +157,8 @@ def proposed_section(root: Path, pii: dict[str, Any], determinism: float) -> dic
         "index": {k: idx[k] for k in ("gate_passed", "gate_failures", "rows")},
         "quarantine": {k: quar[k] for k in ("n_files", "mismatches")},
         "cases": ret["cases"],
+        # which model answered each case, and every chain attempt (spec: per-request trace)
+        "case_runs": answer_cases(root),
     }
 
 
