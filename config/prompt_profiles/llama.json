@@ -1,0 +1,5 @@
+{
+ "name": "llama",
+ "system_style": "system_role",
+ "stop": ["<|eot_id|>"]
+}
