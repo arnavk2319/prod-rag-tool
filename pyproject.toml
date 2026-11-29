@@ -57,6 +57,7 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 markers = [
     "integration: needs Postgres with pgvector (TEST_DATABASE_URL)",
+    "redteam: adversarial suite (tests/redteam); no network, no paid API",
     "model: needs fastembed models already in the local cache (skips when absent, never downloads)",
 ]
 pythonpath = ["src"]
