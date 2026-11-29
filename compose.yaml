@@ -131,7 +131,7 @@ services:
 
   ollama:
     profiles: [llm]
-    image: ollama/ollama:0.12.6
+    image: ollama/ollama:0.40.19
     restart: unless-stopped
     networks: [ragnet]
     environment:
@@ -152,7 +152,7 @@ services:
 
   ollama-pull:
     profiles: [llm]
-    image: ollama/ollama:0.12.6
+    image: ollama/ollama:0.40.19
     networks: [ragnet]
     restart: "no"
     depends_on:
