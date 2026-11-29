@@ -81,12 +81,14 @@ export function useChat(id: string | null) {
 export function useSendMessage() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ chatId, content }: { chatId: string | null; content: string }) => {
+    mutationFn: async ({ chatId, content, onCreated }: { chatId: string | null; content: string; onCreated?: (id: string) => void }) => {
       let id = chatId;
       let created: components['schemas']['Chat'] | null = null;
       if (!id) {
         created = await unwrap(api.POST('/v1/chats', { body: {} }));
         id = created.id;
+        // remember the new chat even if the message then fails, so a retry reuses it
+        onCreated?.(id);
       }
       const message = await unwrap(api.POST('/v1/chats/{id}/messages', { params: { path: { id } }, body: { content } }));
       return { chatId: id, created, message };

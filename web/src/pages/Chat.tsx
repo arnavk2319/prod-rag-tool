@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { describeError } from '../api/errors';
 import { useChat, useChats, useChunk, useSendMessage, type Citation, type Message } from '../api/queries';
 import { Banner, WaitingSkeleton } from '../components/Banner';
@@ -117,15 +117,24 @@ export function ChatPage() {
   const [questions, setQuestions] = useState<Record<string, string>>({});
   const chat = useChat(chatId);
   const send = useSendMessage();
+  // a chat created by a send whose message then failed: reused on retry, not shown until an answer arrives
+  const created = useRef<string | null>(null);
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
     const content = text.trim();
     if (!content || send.isPending) return;
     send.mutate(
-      { chatId, content },
+      {
+        chatId: chatId ?? created.current,
+        content,
+        onCreated: (id) => {
+          created.current = id;
+        },
+      },
       {
         onSuccess: ({ chatId: id, message }) => {
+          created.current = null;
           setChatId(id);
           setQuestions((q) => ({ ...q, [message.id]: content }));
           setText('');
@@ -158,6 +167,7 @@ export function ChatPage() {
         <SessionList
           selected={chatId}
           onSelect={(id) => {
+            created.current = null;
             setChatId(id);
             send.reset();
             setSessionsOpen(false);

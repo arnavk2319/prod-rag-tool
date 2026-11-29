@@ -53,6 +53,24 @@ export function Drawer({ open, title, tabs, active, onTab, onClose, openCount }:
     requestAnimationFrame(() => document.getElementById(`drawer-tab-${id}`)?.focus());
   }
 
+  // the narrow sheet is modal: keep Tab inside it
+  function trapTab(e: KeyboardEvent<HTMLElement>) {
+    if (!narrow || e.key !== 'Tab') return;
+    const items = Array.from(
+      e.currentTarget.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input, [tabindex]:not([tabindex="-1"])'),
+    );
+    if (items.length === 0) return;
+    const first = items[0]!;
+    const last = items[items.length - 1]!;
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
+
   const cls = narrow
     ? 'fixed inset-0 z-20 overflow-auto bg-panel p-4'
     : 'self-start rounded-console border border-hairline bg-panel p-4';
@@ -63,6 +81,7 @@ export function Drawer({ open, title, tabs, active, onTab, onClose, openCount }:
       aria-label={title}
       role={narrow ? 'dialog' : 'complementary'}
       aria-modal={narrow ? true : undefined}
+      onKeyDown={trapTab}
       data-testid="drawer"
       data-mode={narrow ? 'sheet' : 'panel'}
       className={cls}

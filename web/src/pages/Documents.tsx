@@ -48,6 +48,7 @@ function UploadRow({ file, labels }: { file: File; labels: string[] }) {
   const qc = useQueryClient();
   const upload = useUploadDocument();
   const [jobId, setJobId] = useState<string | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
   const job = useJob(jobId);
   const { mutate } = upload;
 
@@ -61,7 +62,9 @@ function UploadRow({ file, labels }: { file: File; labels: string[] }) {
           { onSuccess: (r) => setJobId(r.job_id) },
         );
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) setReadError('Could not read the file');
+      });
     return () => {
       cancelled = true;
     };
@@ -79,7 +82,10 @@ function UploadRow({ file, labels }: { file: File; labels: string[] }) {
 
   let text = 'Uploading…';
   let reason: string | null = null;
-  if (upload.error) {
+  if (readError) {
+    text = 'Upload failed';
+    reason = readError;
+  } else if (upload.error) {
     text = 'Upload failed';
     reason = describeError(upload.error).text;
   } else if (job.data) {
@@ -88,7 +94,7 @@ function UploadRow({ file, labels }: { file: File; labels: string[] }) {
   } else if (jobId) {
     text = 'queued';
   }
-  const bad = !!upload.error || state === 'failed';
+  const bad = !!readError || !!upload.error || state === 'failed';
 
   return (
     <li className="rounded-console-sm border border-hairline bg-panel px-3 py-2">
@@ -178,6 +184,7 @@ function UploadPanel({ labels }: { labels: string[] }) {
 function DocumentsTable({ docs, admin }: { docs: Document[]; admin: boolean }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const del = useDeleteDocument();
+  const [bulkFailed, setBulkFailed] = useState(0);
 
   function toggle(id: string) {
     setSelected((s) => {
@@ -220,9 +227,14 @@ function DocumentsTable({ docs, admin }: { docs: Document[]; admin: boolean }) {
           </tbody>
         </table>
       </div>
-      {del.error && (
+      {del.error && bulkFailed === 0 && (
         <div className="mt-3">
           <Banner kind="error">{describeError(del.error).text}</Banner>
+        </div>
+      )}
+      {bulkFailed > 0 && (
+        <div className="mt-3">
+          <Banner kind="error">{bulkFailed} document(s) could not be deleted.</Banner>
         </div>
       )}
       {admin && selected.size > 0 && (
@@ -232,7 +244,10 @@ function DocumentsTable({ docs, admin }: { docs: Document[]; admin: boolean }) {
           onClick={() => {
             const ids = Array.from(selected);
             setSelected(new Set());
-            ids.forEach((id) => del.mutate(id));
+            setBulkFailed(0);
+            void Promise.allSettled(ids.map((id) => del.mutateAsync(id))).then((rs) =>
+              setBulkFailed(rs.filter((r) => r.status === 'rejected').length),
+            );
           }}
         >
           Delete {selected.size} selected
@@ -259,7 +274,7 @@ function DocRow({
     <>
       <tr className="border-t border-hairline">
         <td className="py-2.5 pr-2">
-          <input type="checkbox" aria-label={`Select ${doc.title}`} checked={checked} onChange={onToggle} />
+          {admin && <input type="checkbox" aria-label={`Select ${doc.title}`} checked={checked} onChange={onToggle} />}
         </td>
         <td className="py-2.5 pr-2 break-words">{doc.title}</td>
         <td className="py-2.5 pr-2">
