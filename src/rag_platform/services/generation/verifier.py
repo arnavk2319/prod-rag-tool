@@ -98,6 +98,24 @@ class VerifyResult:
         return self.status in ("verified", "abstained")
 
 
+def collapse_ws(text: str) -> tuple[str, list[int]]:
+    """Collapse whitespace runs to one space; `offsets[i]` is the original index of char i."""
+    chars: list[str] = []
+    offsets: list[int] = []
+    prev_space = False
+    for i, ch in enumerate(text):
+        if ch.isspace():
+            if not prev_space:
+                chars.append(" ")
+                offsets.append(i)
+            prev_space = True
+        else:
+            chars.append(ch)
+            offsets.append(i)
+            prev_space = False
+    return "".join(chars), offsets
+
+
 def numbers_in(text: str) -> set[str]:
     return {m.group(0).rstrip(",").replace(",", "") for m in _NUMBER.finditer(text)}
 
@@ -123,10 +141,12 @@ def _check_claim(claim: Claim, units: Mapping[str, PackedUnit]) -> Reason | None
     for cid in children:
         if not child_owner[cid] & set(parents):
             return "child_not_in_parent"
-    quote = claim.quote.strip()
+    quote = collapse_ws(claim.quote.strip())[0]
     if len(quote) < MIN_QUOTE_CHARS:
         return "quote_too_short"
-    if not any(fuzz.partial_ratio(quote, units[p].text) >= QUOTE_MIN_RATIO for p in parents):
+    if not any(
+        fuzz.partial_ratio(quote, collapse_ws(units[p].text)[0]) >= QUOTE_MIN_RATIO for p in parents
+    ):
         return "quote_not_found"
     source_numbers: set[str] = set()
     for p in parents:

@@ -132,7 +132,7 @@ def render_answer_prompt(
 ) -> list[Message]:
     tpl = template or load_prompt("rag-answer")
     passages = [
-        {"id": u.parent_id, "children": ",".join(u.child_ids), "text": defang(u.text)}
+        {"id": u.parent_id, "children": defang(",".join(u.child_ids)), "text": defang(u.text)}
         for u in context
     ]
     return build_messages(tpl, profile, {"question": defang(question)}, {"passage": passages})
