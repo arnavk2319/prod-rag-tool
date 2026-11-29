@@ -5,7 +5,7 @@ that dies mid-job leaves it pending; another `claim` takes it over with XAUTOCLA
 been idle for `min_idle_ms`. Exactly-once effect comes from idempotent job state in Postgres.
 """
 
-from typing import Any
+from typing import Any, cast
 
 import structlog
 from pydantic import ValidationError
@@ -67,7 +67,8 @@ class RedisJobQueue:
                 )
                 if not got:
                     return None
-                mid, fields = got[0][1][0]
+                entries = cast("list[tuple[str, dict[str, Any]]]", cast("list[Any]", got)[0][1])
+                mid, fields = entries[0]
             parsed = self._parse(mid, fields)
             if parsed is not None:
                 return parsed
