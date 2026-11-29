@@ -45,6 +45,19 @@ _PENDING = (
     "AND x.doc_id = " + _SHA_DOC + ")"
 )
 _VISIBLE = f"({_LIVE} UNION ALL {_PENDING})"
+# Full statements are built once from the constants above; every user value is a bound parameter.
+_LIST_SQL = (
+    f"SELECT * FROM {_VISIBLE} v WHERE (%(status)s::text IS NULL OR v.status = %(status)s) "
+    "AND (%(after)s::text IS NULL OR v.doc_id > %(after)s) ORDER BY v.doc_id LIMIT %(limit)s"
+)
+_GET_DOC_SQL = f"SELECT * FROM {_VISIBLE} v WHERE v.doc_id = %(doc)s"
+_GET_JOB_SQL = (
+    "SELECT j.job_id, j.status, j.doc_id, j.created_at, j.updated_at, "
+    "COALESCE(q.reason, j.error) AS reason, " + _SHA_DOC + " AS doc_key "
+    "FROM ingest_jobs j LEFT JOIN quarantine_items q "
+    "ON q.tenant_id = j.tenant_id AND q.job_id = j.job_id "
+    "WHERE j.tenant_id = %s AND j.job_id = %s AND (j.user_id = %s OR %s)"
+)
 
 
 async def list_documents(
@@ -60,8 +73,7 @@ async def list_documents(
 ) -> list[Row]:
     """Visible documents ordered by id; the status filter runs in the same scoped query."""
     cur = await conn.execute(
-        f"SELECT * FROM {_VISIBLE} v WHERE (%(status)s::text IS NULL OR v.status = %(status)s) "
-        "AND (%(after)s::text IS NULL OR v.doc_id > %(after)s) ORDER BY v.doc_id LIMIT %(limit)s",
+        _LIST_SQL,
         {
             "t": tenant_id, "u": user_id, "labels": labels, "admin": admin,
             "status": status, "after": after, "limit": limit,
@@ -73,8 +85,9 @@ async def list_documents(
 async def get_document(
     conn: Conn, tenant_id: str, user_id: str, labels: list[str], *, admin: bool, doc_id: str
 ) -> Row | None:
+    # nosemgrep: python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query  # noqa: E501
     cur = await conn.execute(
-        f"SELECT * FROM {_VISIBLE} v WHERE v.doc_id = %(doc)s",
+        _GET_DOC_SQL,
         {"t": tenant_id, "u": user_id, "labels": labels, "admin": admin, "doc": doc_id},
     )
     return await cur.fetchone()
@@ -84,12 +97,9 @@ async def get_job(
     conn: Conn, tenant_id: str, user_id: str, *, admin: bool, job_id: str
 ) -> Row | None:
     """A job is visible to its uploader or an admin of the same tenant."""
+    # nosemgrep: python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query  # noqa: E501
     cur = await conn.execute(
-        "SELECT j.job_id, j.status, j.doc_id, j.created_at, j.updated_at, "
-        "COALESCE(q.reason, j.error) AS reason, " + _SHA_DOC + " AS doc_key "
-        "FROM ingest_jobs j LEFT JOIN quarantine_items q "
-        "ON q.tenant_id = j.tenant_id AND q.job_id = j.job_id "
-        "WHERE j.tenant_id = %s AND j.job_id = %s AND (j.user_id = %s OR %s)",
+        _GET_JOB_SQL,
         (tenant_id, job_id, user_id, admin),
     )
     return await cur.fetchone()
