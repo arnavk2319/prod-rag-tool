@@ -2,8 +2,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 import { useLoginRequired } from './api/auth';
 import { ConsoleShell } from './components/ConsoleShell';
-import { ChatPage, DocumentsPage, IndexVersionsPage, SystemPage, TracesPage } from './pages/Pages';
-import { LoginNeeded } from './pages/LoginNeeded';
+import { ChatPage } from './pages/Chat';
+import { DocumentsPage } from './pages/Documents';
+import { Login } from './pages/Login';
+import { IndexVersionsPage, SystemPage, TracesPage } from './pages/Pages';
 
 export function makeQueryClient() {
   return new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false } } });
@@ -11,7 +13,7 @@ export function makeQueryClient() {
 
 export function AppRoutes() {
   const loginRequired = useLoginRequired();
-  if (loginRequired) return <LoginNeeded />;
+  if (loginRequired) return <Login />;
   return (
     <Routes>
       <Route element={<ConsoleShell />}>
