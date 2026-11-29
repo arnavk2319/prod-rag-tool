@@ -7,10 +7,12 @@ export interface SourceRef {
   span: { start: number; end: number };
 }
 
+/** A trace to show: a chat message (with its versions), or a bare trace id (Traces tab). */
 export interface TraceRef {
-  chatId: string;
-  messageId: string;
-  versions: Versions;
+  chatId?: string;
+  messageId?: string;
+  traceId?: string;
+  versions?: Versions;
 }
 
 export interface DrawerApi {

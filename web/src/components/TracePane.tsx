@@ -1,4 +1,4 @@
-import { useMessageTrace } from '../api/queries';
+import { useMessageTrace, useTraceById, type TraceDetail, type Versions } from '../api/queries';
 import { describeError } from '../api/errors';
 import type { TraceRef } from './DrawerContext';
 
@@ -11,9 +11,11 @@ function Row({ label, value }: { label: string; value: string }) {
   );
 }
 
-/** Trace card: ids, scores, model attempts, outcome and versions. It never shows question or answer text. */
+/** Loads the trace for a chat message or a trace id and renders the shared TraceView. */
 export function TracePane({ trace }: { trace: TraceRef }) {
-  const { data, error, isLoading } = useMessageTrace(trace.chatId, trace.messageId);
+  const byMessage = useMessageTrace(trace.traceId ? null : (trace.chatId ?? null), trace.messageId ?? null);
+  const byId = useTraceById(trace.traceId ?? null);
+  const { data, error, isLoading } = trace.traceId ? byId : byMessage;
   if (isLoading) return <p role="status">Loading trace&hellip;</p>;
   if (error || !data) {
     return (
@@ -22,7 +24,11 @@ export function TracePane({ trace }: { trace: TraceRef }) {
       </p>
     );
   }
-  const v = trace.versions;
+  return <TraceView data={data} versions={trace.versions} />;
+}
+
+/** Trace card: ids, scores, model attempts, outcome and versions. It never shows question or answer text. */
+export function TraceView({ data, versions: v }: { data: TraceDetail; versions?: Versions }) {
   return (
     <article aria-label="Trace" className="space-y-4">
       <section aria-label="Outcome">
@@ -79,13 +85,15 @@ export function TracePane({ trace }: { trace: TraceRef }) {
         )}
       </section>
 
-      <section aria-label="Versions">
-        <h3 className="mb-1 font-semibold">Versions</h3>
-        <Row label="Index" value={v.index_version} />
-        <Row label="Prompt" value={v.prompt_version} />
-        <Row label="Embedding model" value={v.embedding_model} />
-        {v.policy_hash && <Row label="Policy hash" value={v.policy_hash.slice(0, 12)} />}
-      </section>
+      {v && (
+        <section aria-label="Versions">
+          <h3 className="mb-1 font-semibold">Versions</h3>
+          <Row label="Index" value={v.index_version} />
+          <Row label="Prompt" value={v.prompt_version} />
+          <Row label="Embedding model" value={v.embedding_model} />
+          {v.policy_hash && <Row label="Policy hash" value={v.policy_hash.slice(0, 12)} />}
+        </section>
+      )}
     </article>
   );
 }
