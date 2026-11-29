@@ -5,6 +5,12 @@
       "link": null,
       "name": "postgres",
       "status": "ok"
+    },
+    {
+      "detail": "host does not resolve",
+      "link": "http://localhost:3000",
+      "name": "grafana",
+      "status": "not_started"
     }
   ]
 }
