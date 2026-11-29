@@ -86,27 +86,32 @@ describe('viewport modes', () => {
 });
 
 describe('drawer slot', () => {
+  async function openFirstSource(user: ReturnType<typeof userEvent.setup>) {
+    renderApp();
+    await user.type(await screen.findByLabelText('Ask a question'), 'flights?');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await user.click(await screen.findByRole('button', { name: /Travel policy/ }));
+    return screen.getByTestId('drawer');
+  }
+
   it('wide: a side panel, closes with Escape', async () => {
     const user = userEvent.setup();
-    renderApp();
-    await user.click(screen.getByRole('button', { name: 'Open drawer' }));
-    const drawer = screen.getByTestId('drawer');
+    const drawer = await openFirstSource(user);
     expect(drawer).toHaveAttribute('data-mode', 'panel');
     expect(drawer).toHaveAttribute('role', 'complementary');
     await user.keyboard('{Escape}');
     expect(screen.queryByTestId('drawer')).toBeNull();
   });
 
-  it('narrow: a full-screen sheet, closes with Escape', async () => {
+  it('narrow: a full-screen sheet with a Close button, closes with Escape', async () => {
     stubViewport(390);
     const user = userEvent.setup();
-    renderApp();
-    await user.click(screen.getByRole('button', { name: 'Open drawer' }));
-    const drawer = screen.getByTestId('drawer');
+    const drawer = await openFirstSource(user);
     expect(drawer).toHaveAttribute('data-mode', 'sheet');
     expect(drawer).toHaveAttribute('role', 'dialog');
     expect(drawer.className).toMatch(/fixed/);
     expect(drawer.className).toMatch(/inset-0/);
+    expect(within(drawer).getByRole('button', { name: 'Close' })).toBeInTheDocument();
     await user.keyboard('{Escape}');
     expect(screen.queryByTestId('drawer')).toBeNull();
   });
@@ -129,7 +134,7 @@ describe('auth', () => {
     setToken('test-token');
     server.use(http.get('*/v1/me', () => HttpResponse.json({ error: { code: 'unauthenticated' } }, { status: 401 })));
     renderApp();
-    expect(await screen.findByRole('heading', { name: 'Sign in required' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
     expect(getToken()).toBeNull();
     expect(JSON.stringify({ ...localStorage })).not.toMatch(/token/i);
     expect(JSON.stringify({ ...sessionStorage })).not.toMatch(/token/i);
