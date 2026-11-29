@@ -1,4 +1,4 @@
-.PHONY: seed eval lint test typecheck verify contract-update up migrate up-obs up-llm down clean urls doctor status
+.PHONY: seed eval lint test typecheck verify contract-update up migrate up-obs up-llm llm-pull down clean urls doctor status
 
 lint:
 	uv run ruff check . && uv run ruff format --check .
@@ -35,8 +35,11 @@ up-obs:
 	@./scripts/bootstrap-env.sh
 	PROVIDER=$${PROVIDER:-fake} docker compose --profile obs up -d --build --wait
 
-up-llm:
-	PROVIDER=$${PROVIDER:-fake} docker compose --profile llm up -d --build --wait ollama
+up-llm: llm-pull
+
+# starts Ollama and pulls every model_id in config/models.yaml (ollama-pull exits 0 when done)
+llm-pull:
+	PROVIDER=$${PROVIDER:-fake} docker compose --profile llm up -d --wait ollama
 	docker compose --profile llm run --rm ollama-pull
 
 down:

@@ -8,7 +8,7 @@
   {
    "name": "qwen",
    "kind": "ollama",
-   "model_id": "qwen3:4b-instruct",
+   "model_id": "qwen3:4b-instruct-2507-q4_K_M",
    "base_url": "http://localhost:11434",
    "enabled": true,
    "connect_timeout_s": 3,
@@ -24,7 +24,7 @@
   {
    "name": "gemma",
    "kind": "ollama",
-   "model_id": "gemma3:4b",
+   "model_id": "gemma3:4b-it-q4_K_M",
    "base_url": "http://localhost:11434",
    "enabled": true,
    "connect_timeout_s": 3,
@@ -40,7 +40,7 @@
   {
    "name": "llama",
    "kind": "ollama",
-   "model_id": "llama3.2:3b",
+   "model_id": "llama3.2:3b-instruct-q4_K_M",
    "base_url": "http://localhost:11434",
    "enabled": true,
    "connect_timeout_s": 3,

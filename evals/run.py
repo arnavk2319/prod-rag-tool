@@ -257,7 +257,32 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--suite", default="smoke")
     ap.add_argument("--root", type=Path, default=REPO_ROOT)
     ap.add_argument("--out", type=Path, default=None)
+    ap.add_argument("--provider", choices=("fake", "real"), default="fake")
+    ap.add_argument("--model", default=None, help="real: model name or Ollama tag")
+    ap.add_argument("--base-url", default=None, help="real: Ollama base URL override")
+    ap.add_argument("--timeout-s", type=float, default=None, help="real: per-request timeout")
+    ap.add_argument("--under-load", default=None, help="real: note that timings had other load")
     args = ap.parse_args(argv)
+    if args.provider == "real":
+        if args.suite != "smoke" or not args.model:
+            print("--provider real needs --suite smoke and --model", file=sys.stderr)
+            return 2
+        from evals.real_run import run as run_real
+
+        try:
+            out = run_real(
+                args.root,
+                args.model,
+                base_url=args.base_url,
+                timeout_s=args.timeout_s,
+                under_load=args.under_load,
+                out_dir=args.out,
+            )
+        except ValueError as e:
+            print(str(e), file=sys.stderr)
+            return 2
+        print(f"real run -> {out}")
+        return 0
     if not args.suite.isidentifier():
         print("invalid suite name", file=sys.stderr)
         return 2
