@@ -635,7 +635,7 @@ async def test_parallel_mixed_tenants_do_not_cross() -> None:
 
 async def test_outcome_llm_and_fallback_counters() -> None:
     bad = _out([_c(quote="nothing like this in the context")])
-    fb = ("rag_llm_fallback_total", {"from_model": "a", "to_model": "b", "reason": "verify_failed"})
+    fb = ("rag_llm_fallback_total", {"from": "a", "to": "b", "reason": "verify_failed"})
     req = ("rag_llm_requests_total", {"model": "a", "outcome": "verify_failed"})
     out = ("rag_generation_total", {"outcome": "answered", "mode": "generated"})
     b = [_val(*fb), _val(*req), _val(*out)]

@@ -26,6 +26,14 @@ GENERATION_OUTCOME = Counter(
 LLM_REQUESTS = Counter(
     "rag_llm_requests_total", "LLM attempts by model and outcome", ["model", "outcome"]
 )
-LLM_FALLBACK = Counter(
-    "rag_llm_fallback_total", "Chain steps skipped", ["from_model", "to_model", "reason"]
+LLM_FALLBACK = Counter("rag_llm_fallback_total", "Chain steps skipped", ["from", "to", "reason"])
+LLM_LATENCY = Histogram(
+    "rag_llm_latency_seconds",
+    "LLM attempt latency in seconds",
+    ["model"],
+    buckets=(0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60),
+)
+LLM_TOKENS = Counter("rag_llm_tokens_total", "LLM tokens by model and direction", ["model", "dir"])
+TRACE_WRITE_FAILED = Counter(
+    "rag_trace_write_failed_total", "request_traces rows that could not be written", ["reason"]
 )
