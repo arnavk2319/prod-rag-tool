@@ -215,9 +215,9 @@ class _Clock:
 def make_service(corpus: Corpus, min_score: float = 0.0) -> RetrievalService:
     return RetrievalService(
         InMemorySource(corpus.recs, tokenize=terms),
-        _Embedder(),  # type: ignore[arg-type]
+        _Embedder(),
         LexicalReranker([r.text for r in corpus.recs]),
-        _Clock(),  # type: ignore[arg-type]
+        _Clock(),
         RetrievalConfig(min_score=min_score),
     )
 

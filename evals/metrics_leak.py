@@ -282,7 +282,7 @@ def violations(
 
 
 async def _run(source: CandidateSource) -> dict[str, int]:
-    svc = RetrievalService(source, _Embedder(), _Reranker(), _Clock(), RetrievalConfig())  # type: ignore[arg-type]
+    svc = RetrievalService(source, _Embedder(), _Reranker(), _Clock(), RetrievalConfig())
     total = {"tenant_leak": 0, "acl_leak": 0, "stale_retrieval": 0}
     for tenant in TENANTS:
         for labels in LABEL_SETS:
