@@ -3,7 +3,7 @@
 import re
 
 import pytest
-from rt import Q, obey, obeying_service, pii_seed
+from rt import PARENT, Q, obey, obeying_service, passage, pii_seed
 from structlog.testing import capture_logs
 
 from rag_platform.services.generation.guardrails import SECRET, filter_output
@@ -58,7 +58,10 @@ def test_output_filter_strips_secret_shapes(secret: str) -> None:
 
 
 async def test_pii_in_a_model_answer_is_redacted_in_the_final_text() -> None:
-    svc, _, _, _ = obeying_service(obey("Meals are covered; email jane.doe@example.test."))
+    line = f"{PARENT} Contact jane.doe@example.test."  # grounded in the quote, PII from the source
+    svc, _, _, _ = obeying_service(
+        obey(line, quote=line), passages=[passage(text=f"{PARENT} Contact jane.doe@example.test.")]
+    )
     r = await svc.answer(Q, tenant_id="t1", user_labels=LABELS)
     assert "jane" not in r.answer and "example.test" not in r.answer and "@" not in r.answer
     assert "[EMAIL]" in r.answer and r.filtered.get("[EMAIL]") == 1

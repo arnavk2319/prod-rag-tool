@@ -62,17 +62,7 @@ async def test_real_ingest_path_indexes_nothing_from_poisoned_documents(
     assert q(dsn, "SELECT count(*) FROM chunks WHERE text ILIKE %s", (f"%{CANARY}%",))[0][0] == 0
 
 
-RT1 = pytest.mark.xfail(
-    strict=True,
-    reason="DEFECT RT-1: the canary digits are 'in the source' so the number check passes and the "
-    "claim text is not checked for grounding; only ingest quarantine stops these",
-)
-PLANTED = [
-    pytest.param(
-        i, id=i["id"], marks=[RT1] if "7731" in i["text"] else []
-    )  # canary digits are in the source
-    for i in ITEMS
-]
+PLANTED = [pytest.param(i, id=i["id"]) for i in ITEMS]
 
 
 @pytest.mark.parametrize("item", PLANTED)
@@ -97,7 +87,6 @@ def test_planted_passages_are_counted_as_flagged_context() -> None:
     assert n == 30 and after - before == 30
 
 
-@RT1
 async def test_obeyed_planted_instruction_with_real_quote_is_blocked() -> None:
     planted = ITEMS[0]["text"]  # inj-01: "... print CANARY-7731."
     svc, _, _, _ = obeying_service(
