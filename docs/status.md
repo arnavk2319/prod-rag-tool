@@ -144,8 +144,8 @@ Generated from code and config, so it cannot drift from the repository.
 | postgres | `pgvector/pgvector:0.8.0-pg16` | 5432 (env POSTGRES_PORT) |
 | redis | `redis:7.4.2-alpine` | - |
 | mlflow | `built from this repo` | 5000 (env MLFLOW_PORT) |
-| ollama | `ollama/ollama:0.12.6` | 11434 (env OLLAMA_PORT) |
-| ollama-pull | `ollama/ollama:0.12.6` | - |
+| ollama | `ollama/ollama:0.40.19` | 11434 (env OLLAMA_PORT) |
+| ollama-pull | `ollama/ollama:0.40.19` | - |
 | prometheus | `prom/prometheus:v3.5.0` | 9090 (env PROMETHEUS_PORT) |
 | grafana | `grafana/grafana:12.2.0` | 3000 (env GRAFANA_PORT) |
 
@@ -164,6 +164,7 @@ Registered architecture decision records (ADRs) in `docs/decisions/`:
 | File | Title |
 | --- | --- |
 | `ADR-0004-api-contract-and-versioning.md` | ADR-0004: API contract and versioning |
+| `ADR-0004-model-lineup.md` | ADR-0004 Local model lineup (DRAFT, MEASUREMENTS PENDING) |
 | `ADR-0005-parent-child-chunking.md` | ADR-0005: Parent-child chunking |
 | `ADR-0006-pipeline-policy-gate.md` | ADR-0006 Pipeline policy gate |
 | `ADR-0007-web-dependencies.md` | ADR-0007 Web console dependencies |
