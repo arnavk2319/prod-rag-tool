@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from rag_platform.api.app import create_app
 from rag_platform.api.errors import envelope
 from rag_platform.domain import errors as domain_errors
+from tests import auth_helpers
 
 from . import test_openapi_snapshot as snap
 from .schema_validator import validate
@@ -18,7 +19,16 @@ from .schema_validator import validate
 SNAPSHOT = snap.SNAPSHOT
 OPS = snap.operations()
 ERROR_ENVELOPE = {"$ref": "#/components/schemas/ErrorEnvelope"}
-STUB_OPS = [(m, p, o) for m, p, o in OPS if p not in {"/healthz", "/metrics"}]
+# Implemented by T-023 (need a database); every other operation is still a 501 stub.
+REAL_OPS = {
+    "login", "get_me", "create_chat", "list_chats", "get_chat", "get_message_trace",
+    "list_documents", "get_document", "get_trace",
+}  # fmt: skip
+STUB_OPS = [
+    (m, p, o)
+    for m, p, o in OPS
+    if p not in {"/healthz", "/metrics"} and o["operationId"] not in REAL_OPS
+]
 
 
 def _fill(path: str) -> str:
@@ -26,7 +36,10 @@ def _fill(path: str) -> str:
 
 
 def _client() -> TestClient:
-    return TestClient(create_app(), raise_server_exceptions=False)
+    # admin token: allowed on every guarded operation, so stubs are reached (auth is T-023)
+    return TestClient(
+        create_app(), raise_server_exceptions=False, headers=auth_helpers.bearer("admin")
+    )
 
 
 # --- snapshot structure -------------------------------------------------------------------
@@ -243,7 +256,7 @@ def test_colon_path_stubs_are_routed() -> None:
 
 
 def test_stub_echoes_valid_request_id() -> None:
-    resp = _client().get("/v1/me", headers={"X-Request-ID": "req-12345678"})
+    resp = _client().get("/v1/admin/flags/x", headers={"X-Request-ID": "req-12345678"})
     assert resp.status_code == 501
     assert resp.headers["X-Request-ID"] == "req-12345678"
     assert resp.json()["error"]["request_id"] == "req-12345678"

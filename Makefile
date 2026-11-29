@@ -1,4 +1,4 @@
-.PHONY: eval lint test typecheck verify contract-update up migrate up-obs up-llm down clean urls doctor status
+.PHONY: seed eval lint test typecheck verify contract-update up migrate up-obs up-llm down clean urls doctor status
 
 lint:
 	uv run ruff check . && uv run ruff format --check .
@@ -25,6 +25,11 @@ up:
 # applies the schema as the owner role (local Postgres only); the app connects as rag_svc
 migrate:
 	@./scripts/migrate.sh
+
+# role_labels + seeded users (bank-a, bank-b). Needs SEED_DATABASE_URL (owner role) and, outside
+# local dev, SEED_USER_PASSWORD. See docs/auth.md.
+seed:
+	uv run python -m rag_platform.auth.seed
 
 up-obs:
 	PROVIDER=$${PROVIDER:-fake} docker compose --profile obs up -d --build --wait
