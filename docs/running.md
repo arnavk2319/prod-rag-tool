@@ -8,3 +8,31 @@
 - Grafana runs with anonymous Viewer access for local convenience. That is only safe with the default
   `BIND_ADDR=127.0.0.1`; if you set `BIND_ADDR=0.0.0.0` anyone on the network can view dashboards.
   Also set real passwords and `JWT_SIGNING_KEY` before sharing the stack (the compose defaults are dev-only placeholders).
+
+## One-command demo (clean clone)
+`cp .env.example .env && make doctor && make up && make seed && make demo`
+
+- `make up` (it runs `make secrets` first, which writes the gitignored owner-DSN file `.secrets/rag_owner_dsn`) starts the core stack (API, ingest worker, `dbadmin`, Postgres, Redis, MLflow) and prints the URL table
+  (`make urls` prints it again). `make up-obs` adds Grafana and Prometheus; `make llm-pull` (or `make up-llm`)
+  starts Ollama and pulls the models.
+- `make seed` applies the schema, writes the role labels and loads the synthetic corpus (`data/corpus`, active
+  documents only, both tenants) into one committed index version. A second run changes nothing.
+- `make demo` runs: upload, commit, cited answer, out-of-scope abstain, cross-tenant (no leak), kill switch,
+  rollback, one PASS/FAIL line each; non-zero exit on any failure.
+- **Mode:** the default is `PROVIDER=fake`: answers are deterministic extracts from retrieved text (fake-extractive),
+  with a hash embedder. No real model is called and the demo says so. Real-model generation needs the `llm` profile
+  and the models; it was not measured here and no real-model result is claimed.
+- Credentials: seeded users `<role>-<tenant>` (`viewer`, `analyst`, `admin`, `auditor`; tenants `bank-a`, `bank-b`) use
+  `SEED_USER_PASSWORD` (see docs/auth.md); Grafana's admin password is `GRAFANA_ADMIN_PASSWORD` in `.env`.
+- `make gate` runs the smoke evals and the threshold check. `make clean-clone-test` (scripts/clean_clone_test.sh)
+  clones the repo to a temp dir, runs the sequence above on its own compose project and free ports, curls every URL
+  and checks that `make clean` leaves nothing behind. `WITH_OBS=1` and `WITH_LLM=1` extend it; see the script header.
+  The web UI is a separate app (`web/`) and is not part of the compose stack.
+
+## Privileged database work (`dbadmin`)
+The API and the ingest worker (the services that handle requests and untrusted PDFs) hold no owner credential; only `dbadmin` gets the owner DSN, as a file secret (`DATABASE_ADMIN_URL_FILE=/run/secrets/rag_owner_dsn`). Residual risk, unchanged: the mlflow service command line and the postgres container environment also carry the owner password (mlflow's own database; role creation). `dbadmin` bounds every statement (`ADMIN_STATEMENT_TIMEOUT_MS`, `ADMIN_LOCK_TIMEOUT_MS`) and every handler (`ADMIN_HANDLER_TIMEOUT_S`), so a stuck lock gives a coded 503 instead of a hung service.
+The API and the ingest worker ask it over Redis (HMAC-signed with `ADMIN_JOB_HMAC_KEY`, dev default in `compose.yaml`;
+set a real key before sharing the stack) to run four fixed operations: gate count, retention, partition creation, audit
+verify. If it is down, commit, audit verify and uploads that stage a version answer 503 with `Retry-After`; start it
+with `docker compose up -d dbadmin`. `make seed` and `make migrate` run on the operator host with the owner URL built
+from `RAG_OWNER_PASSWORD`, outside any container. See docs/decisions/ADR-0010-privileged-db-work-via-worker.md.
