@@ -1,0 +1,101 @@
+/*
+ * Console design tokens (light theme only).
+ * Raw values live in :root so the static prototype can link this file directly;
+ * the @theme block maps them to Tailwind v4 utilities (browsers ignore @theme).
+ * Contrast pairs are verified by `npm run check:contrast` (scripts/check-contrast.mjs).
+ */
+:root {
+  color-scheme: light;
+
+  /* surfaces */
+  --canvas: #f5f7f6;
+  --panel: #ffffff;
+  --panel-muted: #eef2f1;
+
+  /* text */
+  --ink: #1b2422;
+  --ink-muted: #4a5754;
+
+  /* accent (teal) */
+  --accent: #0f766e;
+  --accent-ink: #ffffff;
+  --accent-soft: #e3f3f0;
+  --accent-soft-ink: #0b5d57;
+
+  /* status */
+  --danger: #b42318;
+  --danger-soft: #fdeceb;
+  --highlight: #fff1b8;
+  --highlight-ink: #3b2f00;
+
+  /* borders: --border is a decorative 1px hairline; --border-strong is for UI component edges (3:1) */
+  --border: #dce3e1;
+  --border-strong: #6b7a77;
+  --focus-ring: #0f766e;
+
+  /* shape */
+  --radius: 12px;
+  --radius-sm: 10px;
+  --radius-pill: 999px;
+
+  /* type */
+  --font-ui: 'DM Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-code: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', monospace;
+
+  /* shadows: soft, blur never above 8px */
+  --shadow-sm: 0 1px 2px rgba(27, 36, 34, 0.06);
+  --shadow-md: 0 2px 8px rgba(27, 36, 34, 0.08);
+
+  /* motion: 200ms or less, opacity and transform only */
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --transition-fade: opacity var(--duration-base) var(--ease-out);
+  --transition-move: transform var(--duration-base) var(--ease-out), opacity var(--duration-base) var(--ease-out);
+}
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-panel: var(--panel);
+  --color-panel-muted: var(--panel-muted);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-soft-ink: var(--accent-soft-ink);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-highlight: var(--highlight);
+  --color-highlight-ink: var(--highlight-ink);
+  --color-hairline: var(--border);
+  --color-edge: var(--border-strong);
+  --radius-console: var(--radius);
+  --radius-console-sm: var(--radius-sm);
+  --font-sans: var(--font-ui);
+  --font-mono: var(--font-code);
+  --shadow-console-sm: var(--shadow-sm);
+  --shadow-console-md: var(--shadow-md);
+}
+
+/* shared focus ring: always visible for keyboard users */
+:where(a, button, [role='tab'], input, textarea, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration-base: 0ms;
+    --transition-fade: none;
+    --transition-move: none;
+  }
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}

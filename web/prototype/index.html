@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAG Console prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../src/styles/tokens.css">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font-ui); line-height: 1.5; }
+  .mono { font-family: var(--font-code); font-size: 0.85em; }
+  .muted { color: var(--ink-muted); }
+  header.top { display: flex; align-items: center; gap: 16px; padding: 10px 20px; background: var(--panel); border-bottom: 1px solid var(--border); position: relative; }
+  .brand { font-weight: 600; }
+  .tabs { display: flex; gap: 4px; }
+  .tab { appearance: none; background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 12px; font: inherit; color: var(--ink-muted); cursor: pointer; }
+  .tab[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); font-weight: 500; }
+  .menu-btn { display: none; appearance: none; background: var(--panel); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 6px 12px; font: inherit; color: var(--ink); cursor: pointer; }
+  .menu { display: none; position: absolute; top: 100%; left: 12px; right: 12px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-md); padding: 6px; z-index: 5; }
+  .menu[data-open="true"] { display: block; }
+  .menu button { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 10px 12px; font: inherit; color: var(--ink); border-radius: var(--radius-sm); cursor: pointer; }
+  .spacer { flex: 1; }
+  .badge { display: inline-block; padding: 2px 10px; border-radius: var(--radius-pill); background: var(--accent-soft); color: var(--accent-soft-ink); font-size: 0.8rem; font-weight: 500; }
+  .badge.model { font-family: var(--font-code); }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; padding: 16px 20px; max-width: 1400px; margin: 0 auto; }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; }
+  .view[hidden] { display: none; }
+  .chat { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; width: 100%; }
+  .msg-user { align-self: flex-end; background: var(--panel-muted); border-radius: var(--radius); padding: 10px 14px; max-width: 80%; }
+  .msg-bot { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; }
+  .meta { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+  .pill { appearance: none; border: 1px solid var(--accent); background: var(--accent-soft); color: var(--accent-soft-ink); border-radius: var(--radius-pill); padding: 2px 10px; font: inherit; font-size: 0.8rem; cursor: pointer; }
+  .composer { display: flex; gap: 8px; }
+  .composer input { flex: 1; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 10px 12px; font: inherit; background: var(--panel); color: var(--ink); }
+  .btn { appearance: none; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink); border-radius: var(--radius-sm); padding: 8px 16px; font: inherit; cursor: pointer; }
+  .btn:disabled { background: var(--panel-muted); border-color: var(--border-strong); color: var(--ink-muted); cursor: not-allowed; }
+  .drawer { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; align-self: start; position: sticky; top: 16px; }
+  .drawer-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+  .drawer-close { display: none; margin-left: auto; appearance: none; background: var(--panel); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 4px 12px; font: inherit; color: var(--ink); cursor: pointer; }
+  .dtab { appearance: none; background: none; border: 0; border-bottom: 2px solid transparent; padding: 4px 10px; font: inherit; color: var(--ink-muted); cursor: pointer; }
+  .dtab[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); font-weight: 500; }
+  mark { background: var(--highlight); color: var(--highlight-ink); padding: 0 2px; border-radius: 3px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); }
+  th { color: var(--ink-muted); font-weight: 500; font-size: 0.85rem; }
+  .reason { background: var(--danger-soft); color: var(--danger); border-radius: var(--radius-sm); padding: 8px 12px; margin: 4px 0 8px; }
+  .trace-row { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--border); }
+  footer { padding: 16px 20px; color: var(--ink-muted); font-size: 0.85rem; text-align: center; }
+  .fade { transition: var(--transition-fade); }
+
+  /* narrow: tabs collapse to a menu button, drawer becomes a full-screen sheet */
+  @media (max-width: 767px) {
+    .tabs { display: none; }
+    .menu-btn { display: inline-flex; }
+    .layout { display: block; padding: 12px; }
+    .drawer { position: fixed; inset: 0; z-index: 10; border-radius: 0; border: 0; overflow: auto; width: 100%; height: 100%; }
+    .drawer[data-open="false"] { display: none; }
+    .drawer-close { display: inline-flex; }
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <span class="brand">RAG Console</span>
+  <button class="menu-btn" id="menu-btn" aria-expanded="false" aria-controls="menu">Menu</button>
+  <div class="tabs" role="tablist" aria-label="Console sections" id="main-tabs">
+    <button class="tab" role="tab" aria-selected="true" data-view="chat">Chat</button>
+    <button class="tab" role="tab" aria-selected="false" data-view="documents">Documents</button>
+    <button class="tab" role="tab" aria-selected="false" data-view="index">Index versions</button>
+    <button class="tab" role="tab" aria-selected="false" data-view="traces">Traces</button>
+    <button class="tab" role="tab" aria-selected="false" data-view="system">System</button>
+  </div>
+  <span class="spacer"></span>
+  <span class="badge">analyst &middot; ten_01</span>
+  <div class="menu" id="menu" data-open="false">
+    <button data-view="chat">Chat</button>
+    <button data-view="documents">Documents</button>
+    <button data-view="index">Index versions</button>
+    <button data-view="traces">Traces</button>
+    <button data-view="system">System</button>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="view" id="view-chat">
+    <div class="chat">
+      <div class="msg-user">What is the travel reimbursement limit?</div>
+      <div class="msg-bot">
+        <p>Employees may claim up to 75 EUR per day for meals while travelling, with receipts for anything above 25 EUR.</p>
+        <div class="meta">
+          <button class="pill" data-drawer="source">Travel policy &sect; Meals p.4</button>
+          <button class="pill" data-drawer="source">Expense FAQ &sect; Limits p.1</button>
+          <span class="badge model" title="served model">local-small</span>
+          <button class="pill" data-drawer="trace">View trace</button>
+        </div>
+      </div>
+      <div class="composer">
+        <input aria-label="Ask a question" placeholder="Ask about your documents">
+        <button class="btn">Send</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="view" id="view-documents" hidden>
+    <div class="panel">
+      <h2>Documents</h2>
+      <table>
+        <thead><tr><th>Title</th><th>Status</th><th>Labels</th></tr></thead>
+        <tbody>
+          <tr><td>Travel policy</td><td><span class="badge">live</span></td><td class="mono">finance</td></tr>
+          <tr><td>Vendor contract.pdf</td><td>quarantined</td><td class="mono">legal</td></tr>
+          <tr><td colspan="3"><div class="reason">Quarantined: prompt-injection pattern detected in page 3.</div></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="view" id="view-index" hidden>
+    <div class="panel">
+      <h2>Index versions</h2>
+      <table>
+        <thead><tr><th>Version</th><th>Status</th><th>Recall@5</th><th>Gate</th><th></th></tr></thead>
+        <tbody>
+          <tr><td class="mono">idx_3</td><td>staged</td><td class="mono">0.91</td><td>not passed</td><td><button class="btn" disabled>Commit</button></td></tr>
+          <tr><td class="mono">idx_2</td><td>live</td><td class="mono">0.89</td><td>passed</td><td></td></tr>
+        </tbody>
+      </table>
+      <p class="muted">Commit stays disabled until the evaluation gate has passed.</p>
+    </div>
+  </section>
+
+  <section class="view" id="view-traces" hidden>
+    <div class="panel"><h2>Traces</h2><p class="muted">Per-request traces appear here.</p></div>
+  </section>
+  <section class="view" id="view-system" hidden>
+    <div class="panel"><h2>System</h2><p class="muted">Service health, flags and registry pointers appear here.</p></div>
+  </section>
+
+  <aside class="drawer fade" id="drawer" data-open="true" aria-label="Details drawer">
+    <div class="drawer-head">
+      <div role="tablist" aria-label="Drawer">
+        <button class="dtab" role="tab" aria-selected="true" data-drawer="source">Source</button>
+        <button class="dtab" role="tab" aria-selected="false" data-drawer="trace">Trace</button>
+      </div>
+      <button class="drawer-close" id="drawer-close">Close</button>
+    </div>
+    <div id="drawer-source">
+      <p><strong>Travel policy</strong></p>
+      <p class="muted mono">Meals &gt; Daily limits &middot; page 4</p>
+      <p>Meals while travelling are reimbursed at a flat rate. <mark>Employees may claim up to 75 EUR per day</mark> and must keep receipts for any single item above 25 EUR.</p>
+    </div>
+    <div id="drawer-trace" hidden>
+      <div class="trace-row"><span>Retrieve</span><span class="mono">42 ms</span></div>
+      <div class="trace-row"><span>Rerank</span><span class="mono">18 ms</span></div>
+      <div class="trace-row"><span>Attempt 1: local-small</span><span class="mono">answered 3.1 s</span></div>
+      <div class="trace-row"><span>Outcome</span><span class="badge">answered</span></div>
+      <p class="muted mono">index idx_2 &middot; prompt v3</p>
+    </div>
+  </aside>
+</main>
+
+<footer>local &middot; v1.0.0 &middot; Local models and simulated providers.</footer>
+
+<script>
+  (function () {
+    var $ = function (s, r) { return (r || document).querySelector(s); };
+    var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+    function showView(name) {
+      $$('.view').forEach(function (v) { v.hidden = v.id !== 'view-' + name; });
+      $$('#main-tabs .tab').forEach(function (t) { t.setAttribute('aria-selected', String(t.dataset.view === name)); });
+      $('#menu').dataset.open = 'false';
+      $('#menu-btn').setAttribute('aria-expanded', 'false');
+    }
+    function showDrawer(name) {
+      $('#drawer').dataset.open = 'true';
+      $('#drawer-source').hidden = name !== 'source';
+      $('#drawer-trace').hidden = name !== 'trace';
+      $$('.dtab').forEach(function (t) { t.setAttribute('aria-selected', String(t.dataset.drawer === name)); });
+    }
+    $$('[data-view]').forEach(function (b) { b.addEventListener('click', function () { showView(b.dataset.view); }); });
+    $$('[data-drawer]').forEach(function (b) { b.addEventListener('click', function () { showDrawer(b.dataset.drawer); }); });
+    $('#menu-btn').addEventListener('click', function () {
+      var open = $('#menu').dataset.open !== 'true';
+      $('#menu').dataset.open = String(open);
+      this.setAttribute('aria-expanded', String(open));
+    });
+    $('#drawer-close').addEventListener('click', function () { $('#drawer').dataset.open = 'false'; });
+  })();
+</script>
+</body>
+</html>

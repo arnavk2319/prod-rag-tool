@@ -2,6 +2,18 @@
 # Multi-stage: build the venv with uv, ship only the venv + source on a slim base, run as non-root.
 FROM ghcr.io/astral-sh/uv:0.13.7 AS uv
 
+# Web console: built with node, only the static dist is shipped. The MSW fixtures and the OpenAPI
+# snapshot sit outside web/ and are imported by the type check, so they are copied at the same
+# relative paths.
+FROM node:24.15.0-bookworm-slim AS web
+WORKDIR /repo/web
+COPY web/package.json web/package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
+COPY web ./
+COPY tests/contract/openapi.snapshot.json /repo/tests/contract/openapi.snapshot.json
+COPY tests/contract/fixtures /repo/tests/contract/fixtures
+RUN npm run build
+
 FROM python:3.12.8-slim-bookworm AS build
 COPY --from=uv /uv /usr/local/bin/uv
 ENV UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=never
@@ -22,6 +34,7 @@ WORKDIR /app
 RUN mkdir -p /mlflow/artifacts && chown -R app:app /mlflow
 COPY --from=build --chown=app:app /app/.venv /app/.venv
 COPY --from=build --chown=app:app /app/src /app/src
+COPY --from=web --chown=app:app /repo/web/dist /app/web/dist
 COPY --chown=app:app migrations ./migrations
 COPY --chown=app:app alembic.ini ./
 # config/ and prompts/ are bind-mounted read-only by compose (they may be empty in a fresh clone)
