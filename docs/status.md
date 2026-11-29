@@ -114,7 +114,7 @@ Generated from code and config, so it cannot drift from the repository.
 | Vector store and index | Postgres with pgvector (`pgvector/pgvector:0.8.0-pg16`); tables `index_versions`, `index_alias`, `chunks` exist in the schema; the per-partition HNSW index DDL exists, but no index is populated or queried yet |
 | Registry | `registry_pointers` table exists in the schema; nothing writes it yet |
 | Database roles | `rag_app`, `rag_owner`, `rag_svc` |
-| Highest migration revision | `0004` |
+| Highest migration revision | `0005` |
 
 **Settings defaults** (`src/rag_platform/settings.py`, secrets and credentialed URLs omitted)
 
@@ -149,7 +149,7 @@ Generated from code and config, so it cannot drift from the repository.
 | prometheus | `prom/prometheus:v3.5.0` | 9090 (env PROMETHEUS_PORT) |
 | grafana | `grafana/grafana:12.2.0` | 3000 (env GRAFANA_PORT) |
 
-**Database tables** (all migrations): `documents`, `raw_objects`, `ingest_jobs`, `quarantine_items`, `index_versions`, `chunks`, `index_alias`, `chat_sessions`, `chat_messages`, `control_flags`, `registry_pointers`, `golden_sets`, `gate_runs`, `audit_log`, `role_labels`, `request_traces`, `parent_chunks`, `pipeline_policies`, `policy_documents`
+**Database tables** (all migrations): `documents`, `raw_objects`, `ingest_jobs`, `quarantine_items`, `index_versions`, `chunks`, `index_alias`, `chat_sessions`, `chat_messages`, `control_flags`, `registry_pointers`, `golden_sets`, `gate_runs`, `audit_log`, `role_labels`, `request_traces`, `parent_chunks`, `pipeline_policies`, `policy_documents`, `idempotency_keys`
 
 **Pinned dependencies** (`pyproject.toml`)
 
@@ -167,6 +167,7 @@ Registered architecture decision records (ADRs) in `docs/decisions/`:
 | `ADR-0005-parent-child-chunking.md` | ADR-0005: Parent-child chunking |
 | `ADR-0006-pipeline-policy-gate.md` | ADR-0006 Pipeline policy gate |
 | `ADR-0007-web-dependencies.md` | ADR-0007 Web console dependencies |
+| `ADR-0008-upload-ingest-api.md` | ADR-0008: Upload and ingest-status API (T-026) |
 <!-- generated:adrs end -->
 
 ## 4. Decisions
