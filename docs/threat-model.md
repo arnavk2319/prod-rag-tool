@@ -55,6 +55,8 @@ third-party model endpoints (local Ollama only; no paid LLM).
 | T-33 | Privilege escalation by role | role matrix, deny by default (T-023) | `tests/security/test_rbac.py::test_role_matrix` | api |
 | T-34 | Cross-tenant retrieval probes (hostile ids, labels, tsquery) | predicates inside the retrieval statement (T-014) | `tests/security/test_leak_probe.py::test_hostile_labels_never_grant_access` | api |
 | T-35 | This table drifts from the tests | script check | `tests/redteam/test_threat_model.py::test_every_threat_row_names_an_existing_test` | unit |
+| T-36 | Forged, replayed, expired, unknown-op or path-like job on the privileged-ops Redis channel (owner-role DB work) | HMAC-signed requests, 30 s expiry, replay marker, four-op allow-list, version regex, object-state rechecks in `dbadmin`; the API holds no owner credential | `tests/redteam/test_privileged_channel.py::test_forged_replayed_expired_unknown_and_path_like_jobs_are_all_dropped` | unit |
+| T-37 | Owner credential reaches the internet-facing API | file secret mounted into `dbadmin` only; no owner DSN in `compose.yaml`; the API and worker source never read it | `tests/integration/test_api_has_no_owner_credential.py::test_only_dbadmin_mounts_the_owner_secret` | unit |
 
 ## Known limits (documented, not hidden)
 - L-1 whitespace-split secrets (`sk-abcdefgh ijklmnop...`) are not redacted; L-2 character-spaced

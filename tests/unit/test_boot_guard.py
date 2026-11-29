@@ -18,7 +18,7 @@ def _s(**kw: str) -> Settings:
 
 
 def test_prod_with_everything_set_boots() -> None:
-    assert_safe_to_boot(_s(), {"SEED_USER_PASSWORD": GOOD_PW})
+    assert_safe_to_boot(_s(), {"SEED_USER_PASSWORD": GOOD_PW, "ADMIN_JOB_HMAC_KEY": "h" * 32})
 
 
 def test_prod_fake_provider_refuses() -> None:
@@ -70,6 +70,9 @@ def test_create_app_refuses_in_prod(monkeypatch: pytest.MonkeyPatch) -> None:
         with pytest.raises(RuntimeError, match="SEED_USER_PASSWORD"):
             create_app()
         monkeypatch.setenv("SEED_USER_PASSWORD", GOOD_PW)
+        with pytest.raises(RuntimeError, match="ADMIN_JOB_HMAC_KEY"):
+            create_app()
+        monkeypatch.setenv("ADMIN_JOB_HMAC_KEY", "h" * 32)
         create_app()
     finally:
         monkeypatch.undo()

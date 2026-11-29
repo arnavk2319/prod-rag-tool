@@ -1,4 +1,4 @@
-.PHONY: seed eval eval-full eval-full-real lint test typecheck verify contract-update up migrate up-obs up-llm llm-pull down clean urls doctor status
+.PHONY: seed demo gate clean-clone-test secrets eval eval-full eval-full-real lint test typecheck verify contract-update up migrate up-obs up-llm llm-pull down clean urls doctor status
 
 lint:
 	uv run ruff check . && uv run ruff format --check .
@@ -27,19 +27,36 @@ contract-update:
 	uv run python scripts/contract_update.py
 
 # --- local stack (Compose v2). Reads .env if present; ports and BIND_ADDR come from env.
-up:
+# writes the gitignored dev-only secret files (owner DSN for the dbadmin service); idempotent
+secrets:
+	@./scripts/gen_dev_secrets.sh
+
+up: secrets
 	PROVIDER=$${PROVIDER:-fake} docker compose up -d --build --wait
+	@./scripts/urls.sh
 
 # applies the schema as the owner role (local Postgres only); the app connects as rag_svc
 migrate:
 	@./scripts/migrate.sh
 
-# role_labels + seeded users (bank-a, bank-b). Needs SEED_DATABASE_URL (owner role) and, outside
-# local dev, SEED_USER_PASSWORD. See docs/auth.md.
+# schema, role_labels, then the synthetic corpus into a committed index version (idempotent).
+# Local stack only; dev-only default passwords come from compose.yaml / .env. See docs/running.md.
 seed:
-	uv run python -m rag_platform.auth.seed
+	@./scripts/seed.sh
 
-up-obs:
+# scripted walkthrough against the running stack (fake-extractive mode by default)
+demo:
+	@./scripts/demo.sh
+
+# the eval gate locally: smoke suite, then the threshold check
+gate: eval
+	uv run python -m evals.check
+
+# clone to a temp dir, then doctor, up, seed, demo, URL checks, down (see docs/running.md)
+clean-clone-test:
+	@./scripts/clean_clone_test.sh
+
+up-obs: secrets
 	@./scripts/bootstrap-env.sh
 	PROVIDER=$${PROVIDER:-fake} docker compose --profile obs up -d --build --wait
 

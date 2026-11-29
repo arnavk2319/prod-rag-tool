@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-CORE = {"api", "worker", "postgres", "redis", "mlflow"}
+CORE = {"dbadmin", "api", "worker", "postgres", "redis", "mlflow"}
 LLM = {"ollama", "ollama-pull"}
 OBS = {"prometheus", "grafana"}
 ONE_SHOT = {"ollama-pull"}

@@ -66,6 +66,10 @@ Degraded successes are visible in the response (`answer_status`, `served_model`,
 | F-54 | Embedder fails on a later batch | Job `failed` with the exception class only; nothing goes live; worker continues | job `failed` | `tests/chaos/test_worker_faults.py::test_partial_embedder_failure_fails_the_job_cleanly_and_worker_moves_on` |
 | F-55 | Queue down at upload submit | Job row survives as `queued`; the client's retry republishes it | retry succeeds | `tests/chaos/test_worker_faults.py::test_queue_down_at_submit_then_client_retry_publishes_and_completes` |
 | F-56 | Provider 200 whose message content is prose, not JSON | Schema-invalid, repaired once, then fake-extractive | outcome `schema_invalid`, `mode=fallback` | `tests/chaos/test_llm_faults.py::test_http_malformed_choice_content_is_schema_invalid` |
+| F-57 | Privileged-ops service (`dbadmin`) stopped: commit, audit verify or staging needs it | Refused before any work: 503 `dependency_unavailable` with `Retry-After: 5`; nothing enqueued, alias and audit untouched, retry is safe | 503 envelope, `Retry-After` | `tests/chaos/test_privileged_faults.py::test_dbadmin_stopped_is_503_with_retry_after_and_nothing_is_enqueued` |
+| F-58 | `dbadmin` alive but slow (no reply within `ADMIN_RPC_TIMEOUT_S`) | 504 `dependency_unavailable`; the request was enqueued but the route has changed nothing (the swap comes after the gate reply) | 504 envelope | `tests/chaos/test_privileged_faults.py::test_dbadmin_slow_is_504_dependency_unavailable` |
+| F-59 | Redis down while an admin call needs `dbadmin` | 503 with `Retry-After: 5`, no stack trace | 503 envelope | `tests/chaos/test_privileged_faults.py::test_redis_down_is_503_with_retry_after` |
+| F-60 | `dbadmin` outage during a commit gate | `measure` fails before the alias swap; alias unchanged, a retry writes a fresh `gate_runs` row | commit 503 | `tests/chaos/test_privileged_faults.py::test_commit_during_dbadmin_outage_leaves_the_alias_untouched` |
 
 ## Known defects
 

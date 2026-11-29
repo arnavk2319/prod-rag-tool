@@ -12,7 +12,7 @@ from rag_platform.adapters import (
     sql_registry,
     sql_version_reads,
 )
-from rag_platform.api.admin_deps import VersionService, admin_dsn
+from rag_platform.api.admin_deps import Privileged, VersionService
 from rag_platform.api.routes._common import Cursor, Limit, not_implemented, spec
 from rag_platform.api.schemas import (
     ActionResult,
@@ -35,6 +35,7 @@ from rag_platform.api.schemas import (
 )
 from rag_platform.api.security import TenantContext, tenant_session
 from rag_platform.domain.errors import Conflict, NotFound, ValidationFailed
+from rag_platform.domain.privileged_ops import OP_VERIFY
 from rag_platform.services import system_health
 from rag_platform.services.index_versions import GateFailed
 from rag_platform.settings import get_settings
@@ -233,10 +234,11 @@ async def list_audit(ctx: Ctx, limit: Limit = 50, cursor: Cursor = None) -> Audi
     "/audit:verify",
     **spec("verify_audit", AuditVerifyResult, summary="Verify the audit hash chain"),
 )
-async def verify_audit() -> AuditVerifyResult:
+async def verify_audit(rpc: Privileged) -> AuditVerifyResult:
     """Recompute the whole chain on the owner connection; reports counts and the first bad id."""
-    checked, bad = await sql_audit.verify_chain(admin_dsn())
-    return AuditVerifyResult(ok=bad is None, checked=checked, first_bad_seq=bad)
+    out = await rpc.call(OP_VERIFY)
+    bad = out["first_bad"]
+    return AuditVerifyResult(ok=bad is None, checked=int(out["checked"]), first_bad_seq=bad)
 
 
 @router.get(
