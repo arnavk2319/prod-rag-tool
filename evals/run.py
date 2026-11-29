@@ -236,7 +236,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="evals.run")
     ap.add_argument("--suite", default="smoke")
     ap.add_argument("--root", type=Path, default=REPO_ROOT)
-    ap.add_argument("--out", type=Path, default=None)
+    ap.add_argument("--out", type=Path, default=None, help="smoke: report file; full: directory")
     ap.add_argument("--provider", choices=("fake", "real"), default="fake")
     ap.add_argument("--model", default=None, help="real: model name or Ollama tag")
     ap.add_argument("--base-url", default=None, help="real: Ollama base URL override")
@@ -246,6 +246,32 @@ def main(argv: list[str] | None = None) -> int:
         "--clean-timings", action="store_true", help="real: attest the machine was quiet"
     )
     args = ap.parse_args(argv)
+    if args.suite == "full":
+        from evals import full_run
+
+        try:
+            if args.provider == "real":
+                if not args.model:
+                    print("--provider real needs --model", file=sys.stderr)
+                    return 2
+                out = full_run.run_real(
+                    args.root,
+                    args.model,
+                    base_url=args.base_url,
+                    timeout_s=args.timeout_s,
+                    under_load=args.under_load,
+                    clean_timings=args.clean_timings,
+                    out_dir=args.out,
+                )
+                full_run.write_review_sample(out.parent)
+                print(f"full real run -> {out}")
+            else:
+                paths = full_run.main_fake(args.root, args.out)
+                print("full (fake-extractive) -> " + ", ".join(str(p) for p in paths))
+        except ValueError as e:
+            print(str(e), file=sys.stderr)
+            return 2
+        return 0
     if args.provider == "real":
         if args.suite != "smoke" or not args.model:
             print("--provider real needs --suite smoke and --model", file=sys.stderr)

@@ -1,4 +1,4 @@
-.PHONY: seed eval lint test typecheck verify contract-update up migrate up-obs up-llm llm-pull down clean urls doctor status
+.PHONY: seed eval eval-full eval-full-real lint test typecheck verify contract-update up migrate up-obs up-llm llm-pull down clean urls doctor status
 
 lint:
 	uv run ruff check . && uv run ruff format --check .
@@ -14,6 +14,14 @@ verify:
 
 eval:
 	uv run python -m evals.run --suite smoke
+
+# full suite, fake-extractive only (deterministic, no model call) -> evals/results/full/
+eval-full:
+	uv run python -m evals.run --suite full
+
+# one real Ollama model (slow, needs the llm profile up): make eval-full-real MODEL=qwen
+eval-full-real:
+	uv run python -m evals.run --suite full --provider real --model $(MODEL)
 
 contract-update:
 	uv run python scripts/contract_update.py

@@ -31,3 +31,34 @@ abstention-expecting cases) is reported there, not gated. `abstain_recall` and `
 reported in `approved.answer_metrics` and are not gated until the T-022 real-model run.
 `tests/unit/test_answer_generation_metrics.py` patches the verifier to accept everything and asserts
 the checker then fails.
+
+## Full suite and per-model runs (T-031)
+
+`evals/golden_proposed/full.yaml` (proposed, human promotes to `evals/golden/full.yaml`) holds 168
+cases, 24 per class: all 66 smoke cases (verbatim, original split, `origin: smoke`) plus 102
+template cases (`origin: template`) whose gold chunks and expected values come from the approved
+`evals/golden/corpus.yaml`. Regenerate with `uv run python -m evals.gen_full` (deterministic; the
+file is not hand edited).
+
+Split rule: smoke cases keep their smoke split; a template case is `gate` when
+`sha256("full-split-v1:" + id)[0] % 10 < 6`, else `tune`. It depends on the id only. Tuning may read
+`tune` only; `gate` is reported and never tuned on. Currently 100 gate / 68 tune.
+
+- `make eval-full` (= `uv run python -m evals.run --suite full`) runs `fake-extractive` only and
+  writes `evals/results/full/fake-extractive.json` (byte-identical on rerun) and
+  `human_review_sample.md` (20 gate cases drawn with seed 20261129, for the Gate C review).
+- `make eval-full-real MODEL=qwen` runs one Ollama model (chain: model, then `fake-extractive`) and
+  writes `evals/results/full/<model>.json` with tag, Ollama image, hardware, date, load note. Needs a
+  reachable Ollama; it is never started by `make eval-full`.
+- Each file has per-case `served_model`, per-class Wilson 95% intervals, schema-valid / verify-fail /
+  fallback rates, p50/p95 latency, and pass/fail against the active table (`threshold_checks`) and the
+  proposed per-model table in `evals/thresholds.proposed.json` (`proposed_per_model_checks`).
+  Below-threshold metrics are reported as failing, never tuned.
+
+**No real-model result exists yet.** T-022 real-model measurements are pending (Ollama on CPU in
+Docker was too slow and is parked), so `evals/results/full/` holds fake-extractive only, which is
+mechanism proof, not model quality. The proposed per-model thresholds are the same generation
+thresholds for every model; relaxations must come from a measured run and a human decision. The
+fake run currently fails `abstain_recall` (0.733 on gate), reported as is.
+
+For the fake-only chain, `fallback_rate` (1.0), latency (0) and token figures are trivial by construction and are not a quality signal.
