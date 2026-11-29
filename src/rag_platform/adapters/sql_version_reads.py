@@ -69,3 +69,11 @@ async def live_parent(conn: Conn) -> str | None:
         )
     ).fetchone()
     return row["parent_version"] if row else None
+
+
+async def live_version(conn: Conn) -> str | None:
+    """The index version the live alias points at (part of the answer-cache key)."""
+    row = await (
+        await conn.execute("SELECT index_version FROM index_alias WHERE alias = 'live'")
+    ).fetchone()
+    return row["index_version"] if row else None

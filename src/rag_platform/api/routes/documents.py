@@ -141,6 +141,7 @@ def _check_labels(body: DocumentCreate, ctx: TenantContext) -> list[str]:
         summary="Upload a document",
         status=202,
         idempotent=True,
+        rate_limited=True,
     ),
 )
 async def create_document(

@@ -38,10 +38,14 @@ TRACE_WRITE_FAILED = Counter(
     "rag_trace_write_failed_total", "request_traces rows that could not be written", ["reason"]
 )
 
-# Declared for the dashboard and metric contract (docs/metrics.md). Not incremented until a
-# response cache exists; the hit-ratio panel reads empty until then.
 CACHE_LOOKUPS = Counter(
     "rag_cache_total",
     "Response cache lookups",
     ["layer", "result"],  # result: hit | miss
+)
+
+LIMIT_REJECTED = Counter(
+    "rag_limit_rejected_total",
+    "Requests refused with 429 by a rate limit or the daily token cap",
+    ["reason"],  # user_rate | tenant_rate | token_cap
 )

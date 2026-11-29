@@ -14,7 +14,8 @@ Every metric the dashboard (`observability/grafana/dashboards/overview.json`) an
 | `rag_llm_fallback_total` | counter | from, to, reason | chain steps skipped |
 | `rag_llm_latency_seconds` | histogram | model | attempt latency |
 | `rag_llm_tokens_total` | counter | model, dir | tokens in/out |
-| `rag_cache_total` | counter | layer, result | cache lookups (declared; emitted once a cache exists) |
+| `rag_cache_total` | counter | layer, result | answer cache lookups (layer `answer`, result hit or miss) |
+| `rag_limit_rejected_total` | counter | reason | 429s from rate limits (`user_rate`, `tenant_rate`) and the daily token cap (`token_cap`) |
 | `rag_injection_flagged_total` | counter | stage | injection heuristics hits |
 | `rag_rewrite_failed_total` | counter | reason | follow-up rewrite fallbacks |
 | `rag_trace_write_failed_total` | counter | reason | request_traces write failures |

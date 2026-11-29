@@ -116,7 +116,9 @@ def test_answer_has_citations_trace_and_is_stored(env: Env) -> None:
     assert m["answer_status"] == "answered" and m["content"]
     assert m["citations"] and m["citations"][0]["document_id"] == "doc-meals"
     assert m["citations"][0]["chunk_id"] == "c1" and m["citations"][0]["parent_id"] == "p1"
-    assert m["served_model"] == "a" and m["trace_id"] and m["cache"] == "bypass"
+    assert (
+        m["served_model"] == "a" and m["trace_id"] and m["cache"] == "miss"
+    )  # T-025: the answer cache is on
     assert m["versions"]["index_version"] == "v1" and m["versions"]["prompt_version"]
     chat = env.client.get(f"/v1/chats/{cid}", headers=VIEWER).json()
     assert [x["id"] for x in chat["messages"]] == [m["id"]]

@@ -8,8 +8,9 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 
-from rag_platform.adapters import sql_access, sql_flags
+from rag_platform.adapters import sql_access, sql_flags, sql_version_reads
 from rag_platform.api.chat_deps import Generation
+from rag_platform.api.limits_deps import Cache, Limits
 from rag_platform.api.routes._common import Cursor, Limit, not_implemented, spec
 from rag_platform.api.routes.traces import detail_for
 from rag_platform.api.schemas import (
@@ -31,8 +32,11 @@ from rag_platform.api.schemas import Citation as ApiCitation
 from rag_platform.api.security import TenantContext, tenant_session
 from rag_platform.auth.rbac import ADMIN, effective_roles
 from rag_platform.domain.errors import NotFound, PayloadTooLarge, ValidationFailed
+from rag_platform.services import answer_cache
+from rag_platform.services.answer_cache import AnswerCache
 from rag_platform.services.generation.rewrite import Turn
-from rag_platform.services.generation.service import GenerationResponse
+from rag_platform.services.generation.service import GenerationResponse, GenerationService
+from rag_platform.services.request_limits import RequestLimits
 
 router = APIRouter(prefix="/v1", tags=["chats"])
 Ctx = Annotated[TenantContext, Depends(tenant_session)]
@@ -142,50 +146,132 @@ def _stored_message(chat_id: str, r: dict[str, Any]) -> Message:
     )
 
 
+def _cached_message(
+    payload: dict[str, Any], chat_id: str, message_id: str, trace_id: str, t0: float
+) -> Message:
+    """A stored answer served again: new id and trace, the original served_model and versions."""
+    return Message(
+        id=message_id,
+        chat_id=chat_id,
+        content=payload["content"],
+        answer_status=AnswerStatus(payload["answer_status"]),
+        citations=[ApiCitation.model_validate(c) for c in payload["citations"]],
+        versions=Versions.model_validate(payload["versions"]),
+        served_model=payload["served_model"],
+        cache=CacheStatus.hit,
+        trace_id=trace_id,
+        latency_ms=int((time.perf_counter() - t0) * 1000),
+        created_at=datetime.now(UTC),
+    )
+
+
 @router.post(
     "/chats/{id}/messages",
-    **spec("create_message", Message, summary="Ask a question", idempotent=True),
+    **spec("create_message", Message, summary="Ask a question", idempotent=True, rate_limited=True),
 )
 async def create_message(
-    id: str, body: MessageCreate, request: Request, ctx: Ctx, generation: Generation
+    id: str,
+    body: MessageCreate,
+    request: Request,
+    ctx: Ctx,
+    generation: Generation,
+    limits: Limits,
+    cache: Cache,
 ) -> Message:
-    # retrieve -> rerank -> generate -> verify (GenerationService), then store the exchange.
-    # The kill switch (`generation_enabled` in control_flags) is read on every request: when off,
-    # the service runs evidence-only and calls no model. The service writes the trace row in its
-    # own transaction; the question and answer are stored in this one.
     p = ctx.principal
     if await sql_access.get_session(ctx.conn, p.tenant_id, p.user_id, id) is None:
         raise NotFound("chat not found")  # not yours and not found look the same
+    key = request.headers.get("Idempotency-Key") or None  # declared by spec()
+    fingerprint = limits.fingerprint(id, body.content)
+    if key:
+        stored = await limits.idem_begin(p.tenant_id, p.user_id, key, fingerprint)
+        if stored is not None:  # a retry: replay the first response, do no work
+            return Message.model_validate(stored)
+    try:
+        msg = await _ask(id, body, request, ctx, generation, limits, cache)
+    except BaseException:
+        if key:  # let the client's retry run again
+            await limits.idem_abort(p.tenant_id, p.user_id, key)
+        raise
+    if key:
+        await limits.idem_done(
+            p.tenant_id, p.user_id, key, fingerprint, msg.model_dump(mode="json")
+        )
+    return msg
+
+
+async def _ask(
+    id: str,
+    body: MessageCreate,
+    request: Request,
+    ctx: TenantContext,
+    generation: GenerationService,
+    limits: RequestLimits,
+    cache: AnswerCache,
+) -> Message:
+    # cap check -> cache lookup -> retrieve -> rerank -> generate -> verify (GenerationService),
+    # then store the exchange. The kill switch (`generation_enabled` in control_flags) is read on
+    # every request: when off, the service runs evidence-only and calls no model, and the cache is
+    # bypassed. The service writes the trace row in its own transaction; the question and answer
+    # are stored in this one.
+    p = ctx.principal
+    await limits.check_token_cap(p.tenant_id, p.user_id)  # before any model call, even on a hit
     enabled = await sql_flags.generation_enabled(ctx.conn)
     prior = await sql_access.list_messages(ctx.conn, p.tenant_id, p.user_id, id, 12)
     history = [Turn(r["role"], r["content"]) for r in prior if r["role"] in ("user", "assistant")]
     message_id = f"m-{uuid.uuid4().hex}"
+    trace_id = str(getattr(request.state, "trace_id", ""))
     t0 = time.perf_counter()
+    # A follow-up's meaning depends on the chat so far, so only a first question is cached.
+    cache_key: str | None = None
+    if enabled and not history and cache.enabled:
+        index_v = await sql_version_reads.live_version(ctx.conn)
+        if index_v:
+            prompt_v, chain_v = generation.cache_versions()
+            cache_key = answer_cache.cache_key(
+                p.tenant_id, effective_roles(p.roles), ctx.labels, index_v, prompt_v, chain_v,
+                body.content,
+            )  # fmt: skip
+    if cache_key and (hit := await cache.get(cache_key)) is not None:
+        try:
+            served = _cached_message(hit, id, message_id, trace_id, t0)
+        except (KeyError, TypeError, ValueError):  # unreadable entry: treat as a miss
+            served = None
+        if served is not None:
+            msg = served
+            await _store_exchange(ctx, id, body.content, message_id, msg.content, msg.citations)
+            await generation.trace_cache_hit(
+                trace_id=trace_id or None,
+                message_id=message_id,
+                tenant_id=p.tenant_id,
+                outcome=msg.answer_status.value,
+                versions=hit["trace_versions"],
+                served_model=msg.served_model,
+                latency_ms=msg.latency_ms,
+            )
+            return msg
     resp = await generation.answer(
         body.content,
         tenant_id=p.tenant_id,
         user_labels=ctx.labels,
         history=history,
         retrieval_only=not enabled,
-        trace_id=str(getattr(request.state, "trace_id", "")) or None,
+        trace_id=trace_id or None,
         message_id=message_id,
+        cache_status="miss" if cache_key else "bypass",
     )
     if resp.outcome == "rejected":  # the input guard said no; fixed phrases, never the input
         if resp.reason == "too_long":
             raise PayloadTooLarge("question is too long")
         raise ValidationFailed("question cannot be processed")
+    await limits.add_tokens(
+        p.tenant_id, p.user_id, sum(a.tokens_in + a.tokens_out for a in resp.attempts)
+    )
     citations = _api_citations(resp)
     content = _content(resp)
-    await sql_access.insert_message(
-        ctx.conn, p.tenant_id, id, f"u-{uuid.uuid4().hex}", "user", body.content, []
-    )
-    await sql_access.insert_message(
-        ctx.conn, p.tenant_id, id, message_id, "assistant", content,
-        [c.model_dump(mode="json") for c in citations],
-    )  # fmt: skip
-    await ctx.conn.commit()
+    await _store_exchange(ctx, id, body.content, message_id, content, citations)
     v = resp.versions
-    return Message(
+    msg = Message(
         id=message_id,
         chat_id=id,
         content=content,
@@ -198,11 +284,55 @@ async def create_message(
             policy_hash=v.policy_hash,
         ),
         served_model=v.served_model,
-        cache=CacheStatus.bypass,
-        trace_id=str(getattr(request.state, "trace_id", "")),
+        cache=CacheStatus.miss if cache_key else CacheStatus.bypass,
+        trace_id=trace_id,
         latency_ms=int((time.perf_counter() - t0) * 1000),
         created_at=datetime.now(UTC),
     )
+    if (
+        cache_key
+        and resp.cacheable
+        and resp.mode in ("generated", "fallback", "none")
+        and resp.outcome in ("answered", "abstained")
+        and v.index_version
+    ):
+        await cache.put(
+            cache_key,
+            {
+                "content": content,
+                "answer_status": resp.outcome,
+                "citations": [c.model_dump(mode="json") for c in citations],
+                "versions": msg.versions.model_dump(mode="json"),
+                "served_model": msg.served_model,
+                "trace_versions": {
+                    "index": v.index_version,
+                    "prompt": v.prompt,
+                    "chain": v.chain,
+                    "embedding_model": v.embedding_model,
+                    "policy_hash": v.policy_hash,
+                },
+            },
+        )
+    return msg
+
+
+async def _store_exchange(
+    ctx: TenantContext,
+    chat_id: str,
+    question: str,
+    message_id: str,
+    content: str,
+    citations: list[ApiCitation],
+) -> None:
+    p = ctx.principal
+    await sql_access.insert_message(
+        ctx.conn, p.tenant_id, chat_id, f"u-{uuid.uuid4().hex}", "user", question, []
+    )
+    await sql_access.insert_message(
+        ctx.conn, p.tenant_id, chat_id, message_id, "assistant", content,
+        [c.model_dump(mode="json") for c in citations],
+    )  # fmt: skip
+    await ctx.conn.commit()
 
 
 @router.get(
