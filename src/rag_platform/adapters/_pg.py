@@ -32,7 +32,8 @@ async def tx(
         normalize_dsn(dsn), row_factory=dict_row
     ) as conn:
         if role:
-            # nosemgrep: role is a constructor argument quoted with sql.Identifier
+            # role is configuration, never input, and is quoted with sql.Identifier
+            # nosemgrep: sqlalchemy-execute-raw-query
             await conn.execute(sql.SQL("SET ROLE {}").format(sql.Identifier(role)))
         if tenant_id is not None:
             await conn.execute(SET_TENANT, (tenant_id,))
