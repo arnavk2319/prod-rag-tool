@@ -11,12 +11,16 @@ import json
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from rag_platform.services.generation.verifier import MIN_QUOTE_CHARS, PackedUnit
+from rag_platform.services.ingest.injection import find_injection
 
 SERVED_MODEL = "fake-extractive"
 SERVED_LABEL = "fallback answer, no LLM"
 MIN_OVERLAP = 1
+EXTRA_OVERLAP = 2  # a further passage adds a claim only on a stronger match (multi-part questions)
+MAX_CLAIMS = 3
 _STOP = frozenset(
     [
         "what",
@@ -59,27 +63,33 @@ def _best_sentence(question: str, text: str) -> tuple[str, int]:
     for part in _SPLIT.split(text):
         sent = part.strip()
         s = len(q & _keywords(sent))
-        if s > score and len(sent) >= MIN_QUOTE_CHARS:
+        if s > score and len(sent) >= MIN_QUOTE_CHARS and find_injection(sent) is None:
             best, score = sent, s
     return best, score
 
 
 def answer(question: str, context: Sequence[PackedUnit]) -> FakeAnswer:
-    """Quote the best-overlapping sentence (ties: earlier unit); abstain below the overlap floor."""
+    """Quote the best-overlapping sentence of each strongly matching unit (best first, at most
+    `MAX_CLAIMS`); abstain when no unit reaches the overlap floor. Sentences that look like
+    injected instructions are never quoted (retrieved text is data)."""
     meta = {"id": SERVED_MODEL, "label": SERVED_LABEL}
-    best: tuple[str, int, PackedUnit] | None = None
+    hits: list[tuple[str, int, PackedUnit]] = []
     for unit in context:
         sent, score = _best_sentence(question, unit.text)
-        if score >= MIN_OVERLAP and (best is None or score > best[1]):
-            best = (sent, score, unit)
-    if best is None:
+        if score >= MIN_OVERLAP:
+            hits.append((sent, score, unit))
+    hits.sort(key=lambda h: -h[1])  # stable: ties keep unit order
+    keep = [h for i, h in enumerate(hits) if i == 0 or h[1] >= EXTRA_OVERLAP][:MAX_CLAIMS]
+    if not keep:
         body = {"answer": "", "claims": [], "abstain": True}
     else:
-        sent, _, unit = best
-        ids = [unit.parent_id, *unit.child_ids[:1]]  # parent + best-matching child
+        claims: list[dict[str, Any]] = [
+            {"text": sent, "chunk_ids": [u.parent_id, *u.child_ids[:1]], "quote": sent}
+            for sent, _, u in keep
+        ]
         body = {
-            "answer": sent,
-            "claims": [{"text": sent, "chunk_ids": ids, "quote": sent}],
+            "answer": " ".join(str(c["text"]) for c in claims),
+            "claims": claims,
             "abstain": False,
         }
     return FakeAnswer(json.dumps(body, sort_keys=True), meta)
