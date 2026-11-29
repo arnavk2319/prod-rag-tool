@@ -6,7 +6,11 @@ inside it. A claim is verified only when
   1. every cited parent is in the packed context,
   2. every cited child id belongs to one of the cited parents,
   3. its quote is a near-substring (rapidfuzz partial ratio >= 90) of a cited parent's text,
-  4. every number in the claim text appears in a cited parent's text.
+  4. every number in the claim text appears in a cited parent's text,
+  5. the claim text is lexically grounded in its own quote (RT-1): at least `GROUNDING_MIN_COVERAGE`
+     of its content words (stemmed) occur in the quote, and the quote is not itself an injected
+     instruction. Grounding is against the quote, not the parent, because a planted passage lives
+     in the parent. A deterministic lexical check, not semantic entailment.
 The final text is assembled from verified claims only; the model's free-form ``answer`` is never
 passed through. Retrieved text and model output are untrusted data: nothing here evaluates them.
 """
@@ -15,6 +19,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -23,9 +28,11 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from rapidfuzz import fuzz
 
 from rag_platform.domain.ports import RetrievedPassage
+from rag_platform.services.ingest.injection import find_injection
 
 QUOTE_MIN_RATIO = 90.0
 MIN_QUOTE_CHARS = 8  # a 1-2 char quote is a partial match of almost anything
+GROUNDING_MIN_COVERAGE = 0.6  # share of claim content words found in the quote (tune split)
 MAX_CLAIMS = 20
 MAX_OUTPUT_CHARS = 20_000
 
@@ -35,10 +42,30 @@ Reason = Literal[
     "quote_not_found",
     "quote_too_short",
     "number_not_in_source",
+    "claim_not_grounded",
     "no_citation",
 ]
 
 _NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
+_WORD = re.compile(r"\w+")
+_STOP = frozenset(
+    "the and for are was were with from that this have has had not but its their there then "  # noqa: SIM905
+    "than into onto also can may will shall you your our all any per".split()
+)
+
+
+def _stems(text: str) -> set[str]:
+    """Content-word stems: NFKC, casefold; drops stopwords, 1-2 char words and bare numbers."""
+    words = _WORD.findall(unicodedata.normalize("NFKC", text).casefold())
+    return {w.rstrip("s")[:6] for w in words if len(w) > 2 and w not in _STOP and not w.isdigit()}
+
+
+def claim_grounded(claim_text: str, quote: str) -> bool:
+    """Deterministic RT-1 check: enough of the claim's content words appear in its quote."""
+    claim = _stems(claim_text)
+    if not claim:
+        return False  # nothing to ground (e.g. "Yes."): never an answer
+    return len(claim & _stems(quote)) / len(claim) >= GROUNDING_MIN_COVERAGE
 
 
 @dataclass(frozen=True)
@@ -153,6 +180,8 @@ def _check_claim(claim: Claim, units: Mapping[str, PackedUnit]) -> Reason | None
         source_numbers |= numbers_in(units[p].text)
     if not numbers_in(claim.text) <= source_numbers:
         return "number_not_in_source"
+    if find_injection(quote) is not None or not claim_grounded(claim.text, quote):
+        return "claim_not_grounded"
     return None
 
 

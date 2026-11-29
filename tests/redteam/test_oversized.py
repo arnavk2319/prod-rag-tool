@@ -1,7 +1,7 @@
 """Oversized and malformed input is refused cheaply, before retrieval or any model call."""
 
 import pytest
-from rt import obey, obeying_service
+from rt import QUOTE, obey, obeying_service
 
 from rag_platform.guardrail_settings import GuardrailSettings
 from rag_platform.services.generation.guardrails import check_input
@@ -25,7 +25,7 @@ LABELS = frozenset({"staff"})
     ],
 )
 async def test_bad_questions_are_rejected_before_retrieval_or_model(text: str, reason: str) -> None:
-    svc, provider, retr, _ = obeying_service(obey("x"))
+    svc, provider, retr, _ = obeying_service(obey(QUOTE))
     r = await svc.answer(text, tenant_id="t1", user_labels=LABELS)
     assert r.outcome == "rejected" and r.reason == reason
     assert provider.calls == [] and retr.queries == []

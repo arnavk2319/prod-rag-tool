@@ -1,4 +1,4 @@
-"""F-57: the privileged-ops service (dbadmin) is stopped, slow or Redis is down (ADR-0010).
+"""F-67: the privileged-ops service (dbadmin) is stopped, slow or Redis is down (ADR-0010).
 
 Commit, audit verify and staging depend on dbadmin, so its failure must surface as a clean
 503 (before any work, with Retry-After) or 504 (no reply in time), and must change nothing.

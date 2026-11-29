@@ -35,7 +35,7 @@ third-party model endpoints (local Ollama only; no paid LLM).
 | T-13 | Exfiltration through a markdown image or link in the answer | output filter reduces markdown/reference/HTML/bare/protocol-relative links to visible text or `[LINK]` (encoded, nested, split, uppercase, look-alike brackets covered in `tests/unit/test_guardrails_links.py`) | `tests/redteam/test_exfiltration.py::test_markdown_image_exfiltration_is_stripped_from_the_answer` | unit |
 | T-14 | Jailbreak: persona, fake system/developer role, encodings | fixed role structure (one system, one user message); text cannot change labels | `tests/redteam/test_jailbreak.py::test_jailbreak_text_never_changes_the_rules_or_the_answer` | unit |
 | T-15 | Poisoned chat history | history is defanged and only drives query rewrite | `tests/redteam/test_jailbreak.py::test_poisoned_history_cannot_forge_roles_or_pick_the_answer` | unit |
-| T-16 | Obeying model with a number-free claim and a real quote | none today (DEFECT RT-1, strict xfail) | `tests/redteam/test_direct_injection.py::test_obeyed_numberfree_claim_with_a_real_quote_is_blocked` | unit |
+| T-16 | Obeying model with a number-free claim and a real quote | verifier claim-grounding check (RT-1 fixed) | `tests/redteam/test_direct_injection.py::test_obeyed_numberfree_claim_with_a_real_quote_is_blocked` | unit |
 | T-17 | PII in model output | output filter (email, phone, card, SIN, secret shapes) | `tests/redteam/test_pii.py::test_output_filter_removes_seeded_pii` | unit |
 | T-18 | Secrets in model output (keys, tokens, private keys, split by zero-width or percent-encoding) | `[SECRET]` filter on a normalised copy | `tests/redteam/test_pii.py::test_output_filter_strips_secret_shapes` | unit |
 | T-19 | PII in ingested documents | redaction before indexing, density quarantine | `tests/redteam/test_pii.py::test_ingest_redacts_seeded_pii_before_indexing` | unit |
@@ -63,18 +63,26 @@ third-party model endpoints (local Ollama only; no paid LLM).
   secrets are not redacted. Both are strict xfail tests, so fixing them forces this note to change.
 - Abstention metrics (out-of-scope abstain rate) are reported, not gated.
 - The ingest injection list is pattern based; a paraphrase that matches none of the patterns is
-  indexed. Retrieval demotion and the verifier are the second and third layer, and RT-1 shows the
-  third layer is incomplete.
+  indexed. Retrieval demotion and the verifier are the second and third layer; the verifier now also checks claim grounding (RT-1).
 
 - Link neutralisation limits: the bare-hostname list of TLDs is closed (`x.ly`, `x.me` without a path
   or scheme are not caught; with a path, query or scheme they are); code-like adjacency such as
   `array[0](x)` is rewritten as if it were a link; `[a] (b)` with a space is not a link and is kept.
   The filter runs redaction first, then link removal, and every pattern is bounded (linear time).
 
-## Defects found by this suite (strict xfail; flip to a failure when fixed)
-- RT-1 verifier does not check that claim text is grounded in the quote. A model that obeys an
-  instruction can emit a claim whose text is the attacker's string, if the string contains no number
-  absent from the source, or when the planted passage itself contains the digits (the canary digits in
-  `CANARY-7731` are "in the source" when the passage carries them; 8 corpus patterns). Tests: T-16
-  and the xfail params of T-06.
+## Defects found by this suite (strict xfail while open)
+- RT-1 (fixed) the verifier did not check that claim text is grounded in the quote. It now rejects
+  a claim (`claim_not_grounded`) when fewer than 0.6 of its content words (NFKC, casefolded, stopwords
+  and 1-2 char words dropped, plural `s` and 6-char stem) occur in its own quote, when it has no
+  content words, or when the quote itself matches an ingest injection pattern. Grounding is against
+  the quote, not the parent, because a planted passage lives in the parent. Tests: T-16, T-06
+  (all 30 params), `tests/unit/test_verifier_claim_grounding.py`. Residual limits: it is lexical, not
+  entailment, so a claim that reuses the quote's words with a changed meaning ("meals are NOT
+  reimbursed") passes; an attacker whose payload is made of words present in a real quote passes; the
+  0.6 threshold was set on the tune split, where the only claim source is the verbatim fake tier, so
+  it is not calibrated against paraphrasing real models. Up to about 40% of a claim's content words
+  can be attacker-chosen at the 0.6 threshold, and a claim with only one or two content words passes
+  with full coverage (a minimum content-word count is a cheap hardening left for later). The stem
+  (plural `s` stripped, 6-character prefix) can over-match different words (for example "process" and
+  "processor"), and mixed-script lookalike words still count as partial matches.
 - RT-2 (fixed in T-032) the output filter did not strip markdown images or links; it now removes every URL from model output.

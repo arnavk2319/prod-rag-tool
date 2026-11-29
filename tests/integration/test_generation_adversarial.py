@@ -307,7 +307,7 @@ async def test_two_claims_two_parents_get_one_citation_each_with_own_doc() -> No
     p2 = "Hotel stays are capped at 200 dollars per night for staff."
     q2 = "capped at 200 dollars per night"
     claims = [
-        {"text": "Meals up to $45.", "chunk_ids": ["p1"], "quote": QUOTE},
+        {"text": "Meals reimbursed up to $45 per day.", "chunk_ids": ["p1"], "quote": QUOTE},
         {"text": "Hotels capped at 200 dollars.", "chunk_ids": ["p2"], "quote": q2},
     ]
     out = json.dumps({"answer": "", "claims": claims, "abstain": False})
@@ -327,7 +327,7 @@ def _out(claims, answer="", abstain=False, **extra):  # type: ignore[no-untyped-
     return json.dumps({"answer": answer, "claims": claims, "abstain": abstain, **extra})
 
 
-def _c(text="Meals up to $45.", ids=("p1",), quote=QUOTE):  # type: ignore[no-untyped-def]
+def _c(text="Meals reimbursed up to $45 per day.", ids=("p1",), quote=QUOTE):  # type: ignore[no-untyped-def]
     return {"text": text, "chunk_ids": list(ids), "quote": quote}
 
 
