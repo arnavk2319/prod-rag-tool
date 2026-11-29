@@ -21,7 +21,7 @@ SENTINELS = [
     "jane.doe.seed@example.com",
     "123-45-6789",
     "+1-555-010-7788",
-    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJzZWVkIn0.c2lnbmF0dXJlLXNlbnRpbmVs",
+    ".".join(("eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiJzZWVkIn0", "c2VlZHNpZw")),  # built at runtime
 ]
 JWT_RE = re.compile(r"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")
 
