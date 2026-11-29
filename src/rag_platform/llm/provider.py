@@ -70,6 +70,8 @@ class OpenAICompatProvider:
             "max_tokens": spec.max_output_tokens,
             "options": {"num_ctx": spec.num_ctx},
         }
+        if spec.stop:
+            body["stop"] = list(spec.stop)
         if schema is not None and spec.json_schema:
             body["response_format"] = {
                 "type": "json_schema",

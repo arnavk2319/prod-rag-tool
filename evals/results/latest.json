@@ -1,5 +1,15 @@
 {
   "approved": {
+    "answer_metrics": {
+      "gate": {
+        "abstain_recall": 0.666667,
+        "false_abstain": 0.166667
+      },
+      "tune": {
+        "abstain_recall": 1.0,
+        "false_abstain": 0.0
+      }
+    },
     "cases": {
       "acl-01": true,
       "acl-02": true,
@@ -324,7 +334,7 @@
     "tenant_leak": 0
   },
   "header": "mechanism proof, not model quality (provider: fake-extractive)",
-  "inputs_hash": "06ccde123ef573cf557a6b269e3efc574546dd6cd14e9d2a86ad430b2a6c446a",
+  "inputs_hash": "7c76a4eb94271cbea0d39b130dc897ee11b66580db5bb12e1a672b6dcd86c4ba",
   "metrics": {
     "chunk_determinism": 1.0,
     "citation_validity": 1.0,

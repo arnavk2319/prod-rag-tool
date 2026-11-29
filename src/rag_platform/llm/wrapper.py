@@ -94,6 +94,10 @@ class LLMClient:
         self._health: dict[str, tuple[bool, float]] = {}
         self._schema = schema_for_output()
 
+    @property
+    def chain(self) -> ChainConfig:
+        return self._config
+
     def breaker(self, name: str) -> CircuitBreaker:
         return self._breakers[name]
 
