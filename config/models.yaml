@@ -16,7 +16,10 @@
    "max_output_tokens": 400,
    "temperature": 0,
    "num_ctx": 4096,
-   "json_schema": true
+   "json_schema": true,
+   "stop": [
+    "<|im_end|>"
+   ]
   },
   {
    "name": "gemma",
@@ -29,7 +32,10 @@
    "max_output_tokens": 400,
    "temperature": 0,
    "num_ctx": 4096,
-   "json_schema": true
+   "json_schema": true,
+   "stop": [
+    "<end_of_turn>"
+   ]
   },
   {
    "name": "llama",
@@ -42,7 +48,10 @@
    "max_output_tokens": 400,
    "temperature": 0,
    "num_ctx": 4096,
-   "json_schema": true
+   "json_schema": true,
+   "stop": [
+    "<|eot_id|>"
+   ]
   },
   {
    "name": "fake-extractive",

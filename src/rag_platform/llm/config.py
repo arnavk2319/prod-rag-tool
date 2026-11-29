@@ -26,6 +26,7 @@ class ModelSpec(BaseModel):
     temperature: float = Field(default=0.0, ge=0, le=2)
     num_ctx: int = Field(default=4096, ge=256)
     json_schema: bool = True  # use constrained JSON-schema output
+    stop: list[str] = Field(default_factory=list, max_length=8)  # mirrors the prompt profile
     usd_per_1k_in: float = Field(default=0.0, ge=0)
     usd_per_1k_out: float = Field(default=0.0, ge=0)
 

@@ -18,6 +18,7 @@ from evals.lib import (
     wilson_interval,
     write_report,
 )
+from evals.metrics_answer import abstention as abstention_evaluate
 from evals.metrics_answer import evaluate as answer_evaluate
 from evals.metrics_chunking import chunk_determinism, orphan_children
 from evals.metrics_data import index_metrics, quarantine_metrics
@@ -131,6 +132,7 @@ def proposed_section(root: Path, pii: dict[str, Any], determinism: float) -> dic
     idx, quar = index_metrics(root), quarantine_metrics(root)
     metrics: dict[str, float] = dict(ret["metrics"])
     metrics.update({f"{k}": float(v) for k, v in ret["hard_zero"].items()})
+    abst = abstention_evaluate(root)
     metrics["pii_recall"] = pii["metrics"]["pii_recall"]
     metrics["pii_leak"] = float(pii["hard_zero"]["pii_leak"])
     metrics["chunk_determinism"] = determinism
@@ -146,6 +148,9 @@ def proposed_section(root: Path, pii: dict[str, Any], determinism: float) -> dic
         "min_score": ret["min_score"],
         "metrics": metrics,
         "tune_metrics": ret["tune_metrics"],
+        # Reported, not gated: abstain_recall / false_abstain are in `_pending_metrics` and the
+        # measured gate values are below the proposed thresholds (see T-019 findings).
+        "answer_metrics": {"gate": abst["gate"], "tune": abst["tune"]},
         "classes": ret["classes"],
         "hard_zero": ret["hard_zero"],
         "index": {k: idx[k] for k in ("gate_passed", "gate_failures", "rows")},
