@@ -1,5 +1,8 @@
 """Input guard (length, control characters, injection heuristics) and output filter.
 
+The output filter strips secrets and PII and neutralises every URL (markdown, HTML, bare): a
+model that obeys an injection must not be able to smuggle data out through a fetched link.
+
 The injection heuristics are the ingest list (`find_injection`); a hit is counted in
 `rag_injection_flagged_total` and returned as a flag. Matched text is never logged or returned.
 """
@@ -116,6 +119,58 @@ def _strip_secrets(text: str) -> tuple[str, int]:
     return "".join(out), len(merged)
 
 
+LINK = "[LINK]"
+_TLDS = r"(?:com|net|org|io|co|dev|app|xyz|info|biz|ru|cn|test|example|local|internal|onion)"
+# Bounded host: at most 10 labels of 63 chars, starting at a label boundary and never after an @,
+# so matching stays linear on dotted or hyphenated input.
+_HOST = r"(?<![a-z0-9.@-])(?:[a-z0-9-]{1,63}\.){1,10}"
+_MD_INLINE = re.compile(
+    r"!?\[((?:[^\[\]]|\[[^\[\]]*\])*)\]\((?:[^()]|\([^()]*\))*\)",
+)
+_MD_REF = re.compile(r"!?\[((?:[^\[\]]|\[[^\[\]]*\])*)\]\[[^\]]*\]")
+_MD_DEF = re.compile(r"(?m)^[ \t]*\[[^\]]+\]:[ \t]*\S+")
+_AUTOLINK = re.compile(r"<\s*(?:[A-Za-z][A-Za-z0-9+.-]*:|//|www\.)[^<>]*>")
+_HTML = re.compile(
+    r"</?\s*(?:img|a|iframe|script|link|source|embed|object|svg|video|audio|form|meta|style|base"
+    r"|area|picture|image)\b[^>]*(?:>|$)",
+    re.IGNORECASE,
+)
+_BARE = re.compile(
+    r"(?i)(?:\b[a-z][a-z0-9+.-]{1,20}\s{0,4}:\s{0,4}//[^\s)\]>]*|\bwww\.[^\s)\]>]+|(?<![\w/:.])//[\w.-]+[^\s)\]>]*"
+    rf"|{_HOST}[a-z]{{2,24}}(?::\d+)?[/?#][^\s)\]>]*|{_HOST}{_TLDS}\b)"
+    r"|\b(?:javascript|data|vbscript)\s*:[^\s)\]>]*"
+)
+
+
+def _unlink_once(text: str) -> str:
+    text = _MD_INLINE.sub(r"\1", text)
+    text = _MD_REF.sub(r"\1", text)
+    text = _MD_DEF.sub("", text)
+    text = _AUTOLINK.sub("", text)
+    return _HTML.sub("", text)
+
+
+def _peel(text: str) -> tuple[str, int]:
+    cur, n = text, 0
+    for _ in range(4):  # nested constructs peel one layer per pass
+        nxt = _unlink_once(cur)
+        if nxt == cur:
+            break
+        cur, n = nxt, n + 1
+    bare = _BARE.sub(LINK, cur)  # last: markdown layers above must peel off first
+    return bare, n + (bare != cur)
+
+
+def neutralise_links(text: str) -> tuple[str, int]:
+    """Keep visible link text, drop every URL: markdown, reference, autolink, HTML, bare.
+
+    Matching runs on a folded copy (format chars dropped, %XX decoded, NFKC so full-width and
+    look-alike brackets fold); the folded copy replaces the text only when it held a link.
+    """
+    out, n = _peel(unicodedata.normalize("NFKC", _scan_copy(text)[0]))
+    return (out, n) if n else _peel(text)
+
+
 @dataclass(frozen=True)
 class FilteredOutput:
     text: str
@@ -131,7 +186,10 @@ def filter_output(text: str, *, settings: GuardrailSettings | None = None) -> Fi
     text, n = _strip_secrets(text)
     if n:
         counts[SECRET] = n
-    red = redact(text)
+    red = redact(text)  # before links: an email's domain must not be eaten as a bare URL
     for k, v in red.counts.items():
         counts[k] = counts.get(k, 0) + v
-    return FilteredOutput(red.text, counts)
+    text, links = neutralise_links(red.text)
+    if links:
+        counts[LINK] = links
+    return FilteredOutput(text, counts)
