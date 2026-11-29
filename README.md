@@ -1,63 +1,49 @@
 # Prod RAG Tool
 
-A production-grade retrieval-augmented generation (RAG) system: answers that carry citations, tenant
-isolation enforced inside the database, guardrails with explicit refusals, and evals that gate every change.
+**Requires Docker** (Compose v2). A retrieval-augmented generation system for a two-tenant document set: cited
+answers, tenant isolation enforced in the database, guardrails with explicit refusals, and evals that gate changes.
 
-**Status: v0.1 Foundation.** The runnable part today is the backend foundation: a local stack (API, Postgres
-with pgvector, Redis, MLflow), a versioned database schema with row-level security, the OpenAPI contract
-(routes return `501 Not Implemented` for now), and the ingest building blocks (parsing, PII redaction,
-chunking, embedding adapters). You cannot yet upload a document and ask it a question.
-
-## Install
-
-Requires Docker with Compose v2.
+## Quick start
 
 ```bash
-git clone https://github.com/arnavk2319/prod-rag-tool.git
-cd prod-rag-tool
+git clone https://github.com/arnavk2319/prod-rag-tool.git && cd prod-rag-tool
+cp .env.example .env
 make doctor    # checks Docker, free ports and configuration
-make up        # starts the stack
-make migrate   # applies the database schema
-make urls      # prints where each service listens
+make up        # core stack; needs no model download
+make seed      # schema, roles and the synthetic corpus into one committed index version
+make demo      # scripted walkthrough: cited answer, abstain, cross-tenant check, rollback
 ```
 
-On macOS, ports 5000 and 11434 are often taken. If `make doctor` reports them, run the commands with
-`MLFLOW_PORT=5050 OLLAMA_PORT=11435` set. Stop everything with `make down`.
+`make up-llm` is optional and slow: it starts Ollama and pulls the models. It has not been run end to end here.
+The stack runs in fake-extractive mode by default (deterministic extracts from retrieved text, hash embedder).
+Docker memory, disk and model-download sizes are not measured; see [docs/clean-clone-report.md](docs/clean-clone-report.md).
+Stop with `make down`. Setup detail: [docs/running.md](docs/running.md).
 
-## Expected output
+## Real versus simulated
 
-`make doctor`:
+| Part | Status |
+| --- | --- |
+| Documents | Synthetic corpus, two fictional tenants |
+| Users | Local seeded users, no external identity provider |
+| Answers | Fake-extractive by default; no real-model quality numbers exist (measurement parked) |
+| Embeddings | Hash embedder in the default and gate runs |
+| Topology | Single node, Docker Compose |
+| Database isolation, citations, verifier, audit chain | Real code, exercised by tests |
 
-```
-doctor: all checks passed
-```
+## Known limitations
 
-`make up` ends with the services healthy (`api`, `worker`, `postgres`, `redis`, `mlflow`):
+- The cache-hit p95 SLO row currently fails, see [docs/perf/results.md](docs/perf/results.md) and [docs/slo.md](docs/slo.md).
+- abstain_recall and false_abstain on the gate split miss their targets; reported, not gated (see `evals/results`).
+- Safety-layer limits (pattern-based injection list, whitespace-split secrets not redacted): [docs/threat-model.md](docs/threat-model.md).
+- Failure behaviour: [docs/failure-matrix.md](docs/failure-matrix.md).
+- Parked, not built: paid provider opt-in, model router, canary rollout, streaming, S3 and SharePoint connectors, tracing collector and alert delivery.
 
-```
- Container ragplatform-api-1  Healthy
- Container ragplatform-mlflow-1  Healthy
- Container ragplatform-postgres-1  Healthy
- Container ragplatform-redis-1  Healthy
- Container ragplatform-worker-1  Healthy
-```
+## What I would change for production
 
-`make migrate`:
+Move to managed Postgres with replicas and a managed queue, add real identity (OIDC) and per-tenant keys, anchor
+the audit chain outside the database, measure real-model quality and latency on a representative corpus before
+setting SLOs, and add canary rollout with alert delivery.
 
-```
-make migrate: applying migrations as rag_owner to 127.0.0.1:5432/ragapp
-```
+## More
 
-`curl localhost:8000/healthz`:
-
-```
-{"status":"ok"}
-```
-
-`curl localhost:8000/v1/config` (routes are stubs in this release):
-
-```
-{"error":{"code":"internal_error","message":"not implemented","request_id":"..."}}
-```
-
-`make urls` lists the API at `http://127.0.0.1:8000` and MLflow at `http://127.0.0.1:5000`.
+[REVIEW.md](REVIEW.md) (one row per claim with evidence) · [docs/decisions/](docs/decisions/) · [docs/clean-clone-report.md](docs/clean-clone-report.md)
