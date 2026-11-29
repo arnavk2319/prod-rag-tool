@@ -26,6 +26,7 @@ dependencies = [
 
 [project.scripts]
 rag-audit = "rag_platform.cli.audit:main"
+rag-registry = "rag_platform.cli.registry:main"
 
 [build-system]
 requires = ["hatchling"]

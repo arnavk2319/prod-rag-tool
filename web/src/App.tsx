@@ -5,7 +5,7 @@ import { ConsoleShell } from './components/ConsoleShell';
 import { ChatPage } from './pages/Chat';
 import { DocumentsPage } from './pages/Documents';
 import { Login } from './pages/Login';
-import { IndexVersionsPage, SystemPage, TracesPage } from './pages/Pages';
+import { AdminIndexVersions, AdminSystem, NotFound, TracesPage } from './pages/Pages';
 
 export function makeQueryClient() {
   return new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false } } });
@@ -20,10 +20,10 @@ export function AppRoutes() {
         <Route index element={<Navigate to="/chat" replace />} />
         <Route path="chat" element={<ChatPage />} />
         <Route path="documents" element={<DocumentsPage />} />
-        <Route path="index-versions" element={<IndexVersionsPage />} />
+        <Route path="index-versions" element={<AdminIndexVersions />} />
         <Route path="traces" element={<TracesPage />} />
-        <Route path="system" element={<SystemPage />} />
-        <Route path="*" element={<Navigate to="/chat" replace />} />
+        <Route path="system" element={<AdminSystem />} />
+        <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
   );
