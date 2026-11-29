@@ -171,6 +171,7 @@ Registered architecture decision records (ADRs) in `docs/decisions/`:
 | `ADR-0008-upload-ingest-api.md` | ADR-0008: Upload and ingest-status API (T-026) |
 | `ADR-0009-mlflow-prompt-registry.md` | ADR-0009: MLflow prompt registry and eval run logging (T-028) |
 | `ADR-0010-privileged-db-work-via-worker.md` | ADR-0010 Privileged database work runs in a dedicated worker, not the API |
+| `ADR-0011-connection-pooling-and-tenant-context.md` | ADR-0011 Connection pooling and tenant context |
 <!-- generated:adrs end -->
 
 ## 4. Decisions
