@@ -114,7 +114,7 @@ Generated from code and config, so it cannot drift from the repository.
 | Vector store and index | Postgres with pgvector (`pgvector/pgvector:0.8.0-pg16`); tables `index_versions`, `index_alias`, `chunks` exist in the schema; the per-partition HNSW index DDL exists, but no index is populated or queried yet |
 | Registry | `registry_pointers` table exists in the schema; nothing writes it yet |
 | Database roles | `rag_app`, `rag_owner`, `rag_svc` |
-| Highest migration revision | `0005` |
+| Highest migration revision | `0006` |
 
 **Settings defaults** (`src/rag_platform/settings.py`, secrets and credentialed URLs omitted)
 
@@ -171,6 +171,7 @@ Registered architecture decision records (ADRs) in `docs/decisions/`:
 | `ADR-0008-upload-ingest-api.md` | ADR-0008: Upload and ingest-status API (T-026) |
 | `ADR-0009-mlflow-prompt-registry.md` | ADR-0009: MLflow prompt registry and eval run logging (T-028) |
 | `ADR-0010-privileged-db-work-via-worker.md` | ADR-0010 Privileged database work runs in a dedicated worker, not the API |
+| `ADR-0011-connection-pooling-and-tenant-context.md` | ADR-0011 Connection pooling and tenant context |
 <!-- generated:adrs end -->
 
 ## 4. Decisions
