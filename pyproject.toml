@@ -58,6 +58,7 @@ asyncio_mode = "auto"
 markers = [
     "integration: needs Postgres with pgvector (TEST_DATABASE_URL)",
     "redteam: adversarial suite (tests/redteam); no network, no paid API",
+    "chaos: fault-injection tests (docs/failure-matrix.md); in-process, no network",
     "model: needs fastembed models already in the local cache (skips when absent, never downloads)",
 ]
 pythonpath = ["src"]
