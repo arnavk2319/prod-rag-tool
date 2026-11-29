@@ -18,7 +18,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any, Literal, Protocol
 
@@ -215,6 +215,45 @@ class GenerationService:
             chain=self._client.chain.version,
         )
 
+    def cache_versions(self) -> tuple[str, str]:
+        """(prompt version, chain version): parts of the answer-cache key."""
+        return self._template.reported_version, self._client.chain.version
+
+    async def trace_cache_hit(
+        self,
+        *,
+        trace_id: str | None,
+        message_id: str,
+        tenant_id: str,
+        outcome: str,
+        versions: dict[str, Any],
+        served_model: str | None,
+        latency_ms: int,
+    ) -> None:
+        """The trace row of a request answered from the cache: no retrieval, no model call."""
+        tid = clean_trace_id(
+            trace_id or str(structlog.contextvars.get_contextvars().get("trace_id") or "")
+        )
+        await self._write_trace(
+            TraceRecord(
+                trace_id=tid,
+                message_id=message_id,
+                tenant_id=tenant_id,
+                outcome=outcome,
+                cache="hit",
+                versions=versions,
+                llm={
+                    "served_model": served_model or "none",
+                    "attempts": [],
+                    "fallbacks": [],
+                    "mode": "none",
+                    "reason": "cache_hit",
+                },
+                tokens={"in": 0, "out": 0, "usd": 0.0},
+                latency_ms={"total": latency_ms},
+            )
+        )
+
     async def _policy(self, index_version: str | None) -> tuple[str | None, str | None]:
         """(policy_hash, embedding model) of the served index version; None when unknown."""
         if self._policies is None or index_version is None:
@@ -330,6 +369,7 @@ class GenerationService:
         retrieval_only: bool | None = None,
         trace_id: str | None = None,
         message_id: str | None = None,
+        cache_status: str = "bypass",
     ) -> GenerationResponse:
         """Run one request and write its trace (row + one log line) whatever the outcome."""
         tid = clean_trace_id(
@@ -341,11 +381,15 @@ class GenerationService:
                 question, tenant_id, user_labels, history, as_of, retrieval_only, ctx
             )
         except Exception as e:
-            rec = self._record(tid, message_id, tenant_id, None, ctx, _ms(t0))
+            rec = replace(
+                self._record(tid, message_id, tenant_id, None, ctx, _ms(t0)), cache=cache_status
+            )
             log.error("generation", trace_id=tid, outcome="error", error=type(e).__name__)
             await self._write_trace(rec)
             raise
-        rec = self._record(tid, message_id, tenant_id, resp, ctx, _ms(t0))
+        rec = replace(
+            self._record(tid, message_id, tenant_id, resp, ctx, _ms(t0)), cache=cache_status
+        )
         log.info(
             "generation",
             trace_id=tid,

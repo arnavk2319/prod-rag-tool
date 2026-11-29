@@ -17,3 +17,17 @@ def _block_network(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPat
         real_connect(self, address)  # type: ignore[arg-type]
 
     monkeypatch.setattr(socket.socket, "connect", guarded)
+
+
+@pytest.fixture(autouse=True)
+def limits_state(monkeypatch: pytest.MonkeyPatch) -> object:
+    """Routes get in-memory cache/limit state per test, never a real Redis (hosts may not resolve).
+
+    Returns the (RequestLimits, AnswerCache) pair the app will use.
+    """
+    from rag_platform.api import limits_deps  # noqa: PLC0415
+    from rag_platform.domain.kv import MemoryKV  # noqa: PLC0415
+
+    state = limits_deps.build_limits(MemoryKV())
+    monkeypatch.setattr(limits_deps, "_state", lambda: state)
+    return state
