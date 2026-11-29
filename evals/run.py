@@ -242,6 +242,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--base-url", default=None, help="real: Ollama base URL override")
     ap.add_argument("--timeout-s", type=float, default=None, help="real: per-request timeout")
     ap.add_argument("--under-load", default=None, help="real: note that timings had other load")
+    ap.add_argument(
+        "--clean-timings", action="store_true", help="real: attest the machine was quiet"
+    )
     args = ap.parse_args(argv)
     if args.provider == "real":
         if args.suite != "smoke" or not args.model:
@@ -256,6 +259,7 @@ def main(argv: list[str] | None = None) -> int:
                 base_url=args.base_url,
                 timeout_s=args.timeout_s,
                 under_load=args.under_load,
+                clean_timings=args.clean_timings,
                 out_dir=args.out,
             )
         except ValueError as e:

@@ -17,6 +17,7 @@ import hashlib
 import json
 import math
 import platform
+import re
 import subprocess
 import time
 from datetime import date
@@ -40,6 +41,12 @@ from rag_platform.llm import ChainConfig, LLMClient, ModelSpec, OpenAICompatProv
 from rag_platform.llm.config import load_chain_config
 from rag_platform.llm.provider import schema_for_output
 from rag_platform.services.generation.service import GenerationService
+
+
+def compose_ollama_image(root: Path) -> str:
+    """The pinned Ollama image from compose.yaml (the engine version every result must record)."""
+    m = re.search(r"image:\s*(ollama/ollama:\S+)", (root / "compose.yaml").read_text("utf-8"))
+    return m.group(1) if m else "unknown"
 
 
 def pick_model(chain: ChainConfig, key: str) -> ModelSpec:
@@ -199,6 +206,7 @@ def run(
     timeout_s: float | None = None,
     out_dir: Path | None = None,
     under_load: str | None = None,
+    clean_timings: bool = False,
 ) -> Path:
     chain_all = load_chain_config()
     spec = pick_model(chain_all, key)
@@ -285,6 +293,21 @@ def run(
     table = json.loads(tpath.read_text(encoding="utf-8"))
     checks = compare(gate["metrics"], abst, p95_s, table)
     failing = sorted(k for k, v in checks.items() if not v["pass"])
+    fb = gate_attempts["fallback_rate"]
+    served_n = sum(1 for r in gate_runs if r["served_model"] == spec.name)
+    recommended: bool | None
+    if not gate_attempts["calls"] or served_n == 0:
+        recommended, reason = (
+            False,
+            "the model served no gate case (all fell back or abstained early)",
+        )
+    elif fb:
+        recommended, reason = (
+            None,
+            f"fallback_rate {fb}: metrics include fake-extractive answers; human review",
+        )
+    else:
+        recommended, reason = not failing, "no fallback; thresholds only"
     result: dict[str, Any] = {
         "model": spec.name,
         "tag": spec.model_id,
@@ -292,7 +315,7 @@ def run(
         "hardware": {
             **hardware(),
             "inference": "Ollama in Docker Desktop on macOS (CPU only, no GPU passthrough)",
-            "ollama_image": "ollama/ollama:0.12.6",
+            "ollama_image": compose_ollama_image(root),
             "ollama_max_loaded_models": 1,
         },
         "dataset": {
@@ -311,8 +334,13 @@ def run(
             "timeout_s": spec.timeout_s,
             "json_schema": spec.json_schema,
         },
-        "load": under_load or "none observed (checked pytest and docker stats before the run)",
-        "timings_clean": under_load is None,
+        "load": under_load
+        or (
+            "operator attested a quiet machine (--clean-timings)"
+            if clean_timings
+            else "unchecked: the runner does not measure host load"
+        ),
+        "timings_clean": clean_timings and under_load is None,
         "json_schema_probe": probe,
         "ollama_ps_after": _ollama_get(base, "/api/ps"),
         "run_seconds": total_s,
@@ -329,7 +357,8 @@ def run(
         "tune": {"metrics": tune["metrics"]},
         "thresholds_file": str(tpath.relative_to(root)),
         "threshold_checks": checks,
-        "recommended_enabled": not failing,
+        "recommended_enabled": recommended,
+        "recommended_enabled_reason": reason,
         "failing_thresholds": failing,
         "recommendation_note": (
             "Recommendation only. The human sets `enabled` in config/models.yaml; thresholds are "

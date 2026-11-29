@@ -112,3 +112,10 @@ def test_models_pinned_to_explicit_quantised_tags() -> None:
 def test_pull_script_reads_model_id() -> None:
     sh = (ROOT / "scripts" / "ollama-pull.sh").read_text(encoding="utf-8")
     assert "model_id" in sh and "ollama_tag" not in sh
+
+
+def test_compose_image_matches_pin() -> None:
+    from evals.real_run import compose_ollama_image
+
+    img = compose_ollama_image(ROOT)
+    assert img.startswith("ollama/ollama:") and img != "ollama/ollama:0.12.6"
