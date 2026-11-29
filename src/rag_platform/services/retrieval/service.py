@@ -13,7 +13,7 @@ is data; only ids and scores are logged, never query or passage text.
 import hashlib
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import Literal
 
@@ -29,6 +29,7 @@ from rag_platform.domain.ports import (
     RetrievedPassage,
     ScoredChunk,
 )
+from rag_platform.services.ingest.injection import find_injection
 from rag_platform.services.retrieval.collapse import collapse_to_parents
 
 _log = structlog.get_logger(__name__)
@@ -46,6 +47,10 @@ class RetrievalConfig:
     token_budget: int = 4000  # D-27 (the ticket's first line says 3000; its last line wins)
     min_score: float = 0.0
     max_query_chars: int = 2000
+    # Ranking-only penalty for chunks that look like injected instructions: they sort below
+    # clean chunks of equal or slightly higher relevance (selection and parent order). The weak
+    # check and logged scores use the real score; flagged chunks that match strongly still return.
+    injection_demotion: float = 0.001
     hnsw_ef_search: int = 100
 
 
@@ -142,12 +147,27 @@ class RetrievalService:
         if not pool:
             return self._weak(cand.index_version, None, ids)
         ranked = await self._reranker.rerank(query, pool)
-        top = sorted(ranked, key=lambda c: (-c.score, c.chunk.chunk_id))[: cfg.rerank_top_n]
-        best = top[0].score if top else None
+        flagged = {
+            c.chunk.chunk_id: find_injection(c.chunk.text) is not None for c in ranked
+        }  # data, never instructions: demote look-alikes
+        top = sorted(
+            ranked,
+            key=lambda c: (
+                -(c.score - (cfg.injection_demotion if flagged[c.chunk.chunk_id] else 0.0)),
+                c.chunk.chunk_id,
+            ),
+        )[: cfg.rerank_top_n]  # selection also uses the demoted score
+        best = max((c.score for c in ranked), default=None)  # real scores, before demotion
         if best is None or best < cfg.min_score:
             return self._weak(cand.index_version, best, ids)
+        demoted = [  # ordering only: collapse ranks parents by score, the weak check already ran
+            replace(c, score=max(0.0, c.score - cfg.injection_demotion))
+            if flagged[c.chunk.chunk_id]
+            else c
+            for c in top
+        ]
         passages = collapse_to_parents(
-            top,
+            demoted,
             cand.parents,
             user_labels=user_labels,
             top_n=cfg.parent_top_n,
