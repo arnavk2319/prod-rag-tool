@@ -5,7 +5,7 @@ a scripted MockProvider (no network, no paid API). Skipped without TEST_DATABASE
 """
 
 import json
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from typing import Any
 
 import psycopg
@@ -25,14 +25,14 @@ from rag_platform.guardrail_settings import GuardrailSettings
 from rag_platform.llm import LLMClient, MockProvider
 from rag_platform.services.generation.service import GenerationService
 from rag_platform.settings import get_settings
-from tests.auth_helpers import TENANT_A, TENANT_B, bearer
+from tests.auth_helpers import TENANT_A, TENANT_B, bearer, lazy_bearer
 
 __all__ = ["dsn"]
 pytestmark = pytest.mark.integration
 
 Q = "How much are meals reimbursed per day?"
 CREDIT = "Credit approval limits require committee sign-off above fifty thousand dollars."
-VIEWER, VIEWER2 = bearer("viewer", TENANT_A), bearer("viewer", TENANT_A, "viewer2-bank-a")
+VIEWER, VIEWER2 = lazy_bearer("viewer", TENANT_A), lazy_bearer("viewer", TENANT_A, "viewer2-bank-a")
 
 
 async def _nosleep(_: float) -> None:
@@ -49,12 +49,12 @@ class Env:
         self.provider._script = {None: list(replies)}  # noqa: SLF001
         self.provider.calls.clear()
 
-    def chat(self, headers: dict[str, str] = VIEWER) -> str:
+    def chat(self, headers: Mapping[str, str] = VIEWER) -> str:
         r = self.client.post("/v1/chats", json={}, headers=headers)
         assert r.status_code == 201, r.text
         return str(r.json()["id"])
 
-    def ask(self, chat: str, q: str = Q, headers: dict[str, str] = VIEWER) -> Any:
+    def ask(self, chat: str, q: str = Q, headers: Mapping[str, str] = VIEWER) -> Any:
         return self.client.post(f"/v1/chats/{chat}/messages", json={"content": q}, headers=headers)
 
 
