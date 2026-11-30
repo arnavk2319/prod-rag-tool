@@ -16,21 +16,38 @@
   (`make urls` prints it again). `make up-obs` adds Grafana and Prometheus; `make llm-pull` (or `make up-llm`)
   starts Ollama and pulls the models.
 - `make seed` applies the schema, writes the role labels and loads the synthetic corpus (`data/corpus`, active
-  documents only, both tenants) into one committed index version. A second run changes nothing.
+  documents only, both tenants) into committed index versions: one version per document (each carries the earlier rows forward) and the alias `live` ends on the last. A second run changes nothing.
 - `make demo` runs: upload, commit, cited answer, out-of-scope abstain, cross-tenant (no leak), kill switch,
   rollback, one PASS/FAIL line each; non-zero exit on any failure.
 - **Mode:** the default is `PROVIDER=fake`: answers are deterministic extracts from retrieved text (fake-extractive),
   with a hash embedder. No real model is called and the demo says so. Real-model generation needs the `llm` profile
   and the models; it was not measured here and no real-model result is claimed.
 - Credentials: seeded users `<role>-<tenant>` (`viewer`, `analyst`, `admin`, `auditor`; tenants `bank-a`, `bank-b`) use
-  `SEED_USER_PASSWORD` (see docs/auth.md, including its known limits); Grafana's admin password is `GRAFANA_ADMIN_PASSWORD` in `.env`.
+  the password in the `SEED_USER_PASSWORD` environment variable. `.env.example` leaves it unset; when unset outside prod the API and
+  `scripts/demo.py` use the public dev-only placeholder `change-me-dev-only` (details and the prod rule: docs/auth.md). To set your own, export it
+  before `make up` and reuse it for `make demo`; Grafana's admin password is `GRAFANA_ADMIN_PASSWORD` in `.env`.
 - Login brute-force guard (`/v1/auth/login`, per client IP and per username, lockout then `429` with `Retry-After`;
   halved thresholds while Redis is down). Variables and defaults: `LOGIN_MAX_FAILURES_USER=5`,
   `LOGIN_MAX_FAILURES_IP=20`, `LOGIN_FAILURE_WINDOW_S=300`, `LOGIN_LOCKOUT_S=300`.
 - `make gate` runs the smoke evals and the threshold check. `make clean-clone-test` (scripts/clean_clone_test.sh)
   clones the repo to a temp dir, runs the sequence above on its own compose project and free ports, curls every URL
   and checks that `make clean` leaves nothing behind. `WITH_OBS=1` and `WITH_LLM=1` extend it; see the script header.
-  The web UI is a separate app (`web/`) and is not part of the compose stack.
+  The web UI is a separate app (`web/`) and is not part of the compose stack. The api image copies `web/dist` to `/app/web/dist`, but no
+  route serves it (`GET /` returns 404 JSON). To run the UI, follow `web/README.md` (`npm ci`, then `npm run dev`; set `VITE_API_BASE_URL` to the API).
+
+## Local gotchas
+- **Ports on macOS.** Port 5000 is used by the AirPlay Receiver (System Settings, General, AirDrop & Handoff) and 11434 by a host Ollama.
+  `make doctor` fails on a clash; free the port or export an override such as `MLFLOW_PORT=5001` or `OLLAMA_PORT=11435`. Export it in the shell
+  (or set it in `.env`) so every later command (`make up`, `make seed`, `make demo`) sees the same value. `GET /v1/config` can still list
+  mlflow as `http://localhost:5000` after an override, because `MLFLOW_PORT` is not passed into the api container; use `make urls` for the real URL.
+- **Image tag is shared.** `compose.yaml` tags the image `rag-platform:dev` for every checkout, so `make up` in a second checkout retags the image the first one uses.
+  Use one checkout at a time, or rebuild in the checkout you want to run.
+- **Cold build.** The first `make up` builds the image from scratch and took about 26 minutes in a measured run (1.5 GB image). Later builds reuse the cache.
+- **Fake mode model list.** With `PROVIDER=fake`, `GET /v1/config` still lists the configured chain (qwen, gemma, llama, fake-extractive) and traces show
+  `breaker_open` attempts for the three real models before `fake-extractive` answers; `rag_llm_requests_total{outcome="breaker_open"}` counts them. No real provider is called in fake mode.
+- **`make eval` output.** `EOF marker not found` is printed by the PDF parser while the smoke suite ingests a deliberately malformed sample; the suite result is the final `smoke: N/N cases passed` line.
+- **Audit chain check.** `uv run rag-audit verify` needs `DATABASE_ADMIN_URL` set to the owner DSN and exits 2 with a message when it is not (checked from a clone). It does not read `DATABASE_ADMIN_URL_FILE`, so it does not work inside the `dbadmin` container. Run it on the host with the owner DSN
+  pointing at the published Postgres port, or call `POST /audit:verify` as an auditor or admin, which runs the check in `dbadmin`.
 
 ## Privileged database work (`dbadmin`)
 The API and the ingest worker (the services that handle requests and untrusted PDFs) hold no owner credential; only `dbadmin` gets the owner DSN, as a file secret (`DATABASE_ADMIN_URL_FILE=/run/secrets/rag_owner_dsn`). Residual risk, unchanged: the mlflow service command line and the postgres container environment also carry the owner password (mlflow's own database; role creation). `dbadmin` bounds every statement (`ADMIN_STATEMENT_TIMEOUT_MS`, `ADMIN_LOCK_TIMEOUT_MS`) and every handler (`ADMIN_HANDLER_TIMEOUT_S`), so a stuck lock gives a coded 503 instead of a hung service.
