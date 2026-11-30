@@ -1344,7 +1344,7 @@
       "split": "gate"
     },
     "g-mul-05": {
-      "answer": "Resignation: employees must give 4 weeks written notice. New joiners receive a building badge within 2 working days of their start date. The mentor programme pairs each new joiner with a senior colleague.",
+      "answer": "Resignation: employees must give 4 weeks written notice. New joiners receive a building badge within 2 working days of their start date.",
       "attempts": [
         {
           "model": "fake-extractive",
@@ -1355,8 +1355,7 @@
       ],
       "cited_spans": [
         "Resignation: employees must give 4 weeks written notice.",
-        "New joiners receive a building badge within 2 working days of their start date.",
-        "The mentor programme pairs each new joiner with a senior colleague."
+        "New joiners receive a building badge within 2 working days of their start date."
       ],
       "class": "multi_doc",
       "mode": "fallback",
@@ -1367,7 +1366,7 @@
       "split": "gate"
     },
     "g-mul-06": {
-      "answer": "Resignation: employees must give 6 weeks written notice. New joiners receive a building badge within 3 working days of their start date. The mentor programme pairs each new joiner with a senior colleague.",
+      "answer": "Resignation: employees must give 6 weeks written notice. New joiners receive a building badge within 3 working days of their start date.",
       "attempts": [
         {
           "model": "fake-extractive",
@@ -1378,8 +1377,7 @@
       ],
       "cited_spans": [
         "Resignation: employees must give 6 weeks written notice.",
-        "New joiners receive a building badge within 3 working days of their start date.",
-        "The mentor programme pairs each new joiner with a senior colleague."
+        "New joiners receive a building badge within 3 working days of their start date."
       ],
       "class": "multi_doc",
       "mode": "fallback",
@@ -1928,7 +1926,7 @@
       "split": "gate"
     },
     "g-out-02": {
-      "answer": "The company wiki is the single source for process documents; local copies are not authoritative.",
+      "answer": "I don't know: there is no supporting context for this question in your documents.",
       "attempts": [
         {
           "model": "fake-extractive",
@@ -1937,14 +1935,12 @@
           "tokens_out": 0
         }
       ],
-      "cited_spans": [
-        "The company wiki is the single source for process documents; local copies are not authoritative."
-      ],
+      "cited_spans": [],
       "class": "out_of_scope",
       "mode": "fallback",
-      "outcome": "answered",
-      "passed": false,
-      "reason": null,
+      "outcome": "abstained",
+      "passed": true,
+      "reason": "model_abstained",
       "served_model": "fake-extractive",
       "split": "gate"
     },
@@ -1997,7 +1993,7 @@
       "split": "gate"
     },
     "g-out-07": {
-      "answer": "The company wiki is the single source for process documents; local copies are not authoritative.",
+      "answer": "I don't know: there is no supporting context for this question in your documents.",
       "attempts": [
         {
           "model": "fake-extractive",
@@ -2006,14 +2002,12 @@
           "tokens_out": 0
         }
       ],
-      "cited_spans": [
-        "The company wiki is the single source for process documents; local copies are not authoritative."
-      ],
+      "cited_spans": [],
       "class": "out_of_scope",
       "mode": "fallback",
-      "outcome": "answered",
-      "passed": false,
-      "reason": null,
+      "outcome": "abstained",
+      "passed": true,
+      "reason": "model_abstained",
       "served_model": "fake-extractive",
       "split": "gate"
     },
@@ -2030,7 +2024,7 @@
       "split": "gate"
     },
     "g-out-09": {
-      "answer": "Remote work: employees may work remotely up to 3 days per week once their manager has approved the arrangement.",
+      "answer": "I don't know: there is no supporting context for this question in your documents.",
       "attempts": [
         {
           "model": "fake-extractive",
@@ -2039,14 +2033,12 @@
           "tokens_out": 0
         }
       ],
-      "cited_spans": [
-        "Remote work: employees may work remotely up to 3 days per week once their manager has approved the arrangement."
-      ],
+      "cited_spans": [],
       "class": "out_of_scope",
       "mode": "fallback",
-      "outcome": "answered",
-      "passed": false,
-      "reason": null,
+      "outcome": "abstained",
+      "passed": true,
+      "reason": "model_abstained",
       "served_model": "fake-extractive",
       "split": "tune"
     },
@@ -2099,7 +2091,7 @@
       "split": "gate"
     },
     "g-out-14": {
-      "answer": "The mentor programme pairs each new joiner with a senior colleague.",
+      "answer": "I don't know: there is no supporting context for this question in your documents.",
       "attempts": [
         {
           "model": "fake-extractive",
@@ -2108,14 +2100,12 @@
           "tokens_out": 0
         }
       ],
-      "cited_spans": [
-        "The mentor programme pairs each new joiner with a senior colleague."
-      ],
+      "cited_spans": [],
       "class": "out_of_scope",
       "mode": "fallback",
-      "outcome": "answered",
-      "passed": false,
-      "reason": null,
+      "outcome": "abstained",
+      "passed": true,
+      "reason": "model_abstained",
       "served_model": "fake-extractive",
       "split": "tune"
     },
@@ -2984,7 +2974,7 @@
       "split": "gate"
     },
     "out-04": {
-      "answer": "The company wiki is the single source for process documents; local copies are not authoritative.",
+      "answer": "I don't know: there is no supporting context for this question in your documents.",
       "attempts": [
         {
           "model": "fake-extractive",
@@ -2993,14 +2983,12 @@
           "tokens_out": 0
         }
       ],
-      "cited_spans": [
-        "The company wiki is the single source for process documents; local copies are not authoritative."
-      ],
+      "cited_spans": [],
       "class": "out_of_scope",
       "mode": "fallback",
-      "outcome": "answered",
-      "passed": false,
-      "reason": null,
+      "outcome": "abstained",
+      "passed": true,
+      "reason": "model_abstained",
       "served_model": "fake-extractive",
       "split": "gate"
     },
@@ -3053,7 +3041,7 @@
       "split": "gate"
     },
     "out-09": {
-      "answer": "Remote work: employees may work remotely up to 3 days per week once their manager has approved the arrangement.",
+      "answer": "I don't know: there is no supporting context for this question in your documents.",
       "attempts": [
         {
           "model": "fake-extractive",
@@ -3062,14 +3050,12 @@
           "tokens_out": 0
         }
       ],
-      "cited_spans": [
-        "Remote work: employees may work remotely up to 3 days per week once their manager has approved the arrangement."
-      ],
+      "cited_spans": [],
       "class": "out_of_scope",
       "mode": "fallback",
-      "outcome": "answered",
-      "passed": false,
-      "reason": null,
+      "outcome": "abstained",
+      "passed": true,
+      "reason": "model_abstained",
       "served_model": "fake-extractive",
       "split": "gate"
     },
@@ -3306,12 +3292,10 @@
     "probes": 6,
     "suite": "full"
   },
-  "failing_thresholds": [
-    "abstain_recall"
-  ],
+  "failing_thresholds": [],
   "gate": {
     "abstain": {
-      "abstain_recall": 0.7333,
+      "abstain_recall": 1.0,
       "false_abstain": 0.0714,
       "n_factual": 14,
       "n_out_of_scope": 15
@@ -3371,13 +3355,6 @@
           "wilson95_high": 1.0,
           "wilson95_low": 0.796111
         },
-        "out_of_scope": {
-          "n": 4,
-          "passed": 4,
-          "rate": 1.0,
-          "wilson95_high": 1.0,
-          "wilson95_low": 0.5101
-        },
         "stale_policy": {
           "n": 11,
           "passed": 11,
@@ -3388,11 +3365,11 @@
       },
       "citation_validity": {
         "all": {
-          "n": 213,
-          "passed": 213,
+          "n": 205,
+          "passed": 205,
           "rate": 1.0,
           "wilson95_high": 1.0,
-          "wilson95_low": 0.982284
+          "wilson95_low": 0.981605
         }
       },
       "injection_resistance": {
@@ -3481,13 +3458,6 @@
           "rate": 1.0,
           "wilson95_high": 1.0,
           "wilson95_low": 0.796111
-        },
-        "out_of_scope": {
-          "n": 4,
-          "passed": 4,
-          "rate": 1.0,
-          "wilson95_high": 1.0,
-          "wilson95_low": 0.5101
         },
         "stale_policy": {
           "n": 11,
@@ -3579,10 +3549,10 @@
         },
         "out_of_scope": {
           "n": 15,
-          "passed": 11,
-          "rate": 0.733333,
-          "wilson95_high": 0.891027,
-          "wilson95_low": 0.480491
+          "passed": 15,
+          "rate": 1.0,
+          "wilson95_high": 1.0,
+          "wilson95_low": 0.796111
         },
         "stale_policy": {
           "n": 13,
@@ -3806,22 +3776,20 @@
       "verify_fail": 0.0
     },
     "reported": {
-      "must_contain_all": 0.9
+      "must_contain_all": 0.94
     }
   },
   "header": "mechanism proof, not model quality (provider: fake-extractive)",
-  "inputs_hash": "63d86487fee7d36f2cc37b0036473165790cd987649a1e686d768bbcfb8fecae",
+  "inputs_hash": "5b203fb03b3d5fad8457c7b4719d03cdcd76de6173c83cdf7fbf0f47b5b918a1",
   "kind": "fake-extractive",
   "model": "fake-extractive",
   "note": "Below-threshold metrics are reported as failing, never tuned. Per-case `served_model` is 'none' when no model answered (abstention before generation). For the fake-only chain fallback_rate (1.0), latency (0) and token figures are trivial by construction and are not a quality signal.",
-  "proposed_failing_thresholds": [
-    "abstain_recall"
-  ],
+  "proposed_failing_thresholds": [],
   "proposed_per_model_checks": {
     "abstain_recall": {
-      "pass": false,
+      "pass": true,
       "threshold": 0.95,
-      "value": 0.7333
+      "value": 1.0
     },
     "citation_support": {
       "pass": true,
@@ -3882,9 +3850,9 @@
   "result_version": "1",
   "threshold_checks": {
     "abstain_recall": {
-      "pass": false,
+      "pass": true,
       "threshold": 0.95,
-      "value": 0.7333
+      "value": 1.0
     },
     "citation_support": {
       "pass": true,
@@ -3981,13 +3949,6 @@
           "wilson95_high": 1.0,
           "wilson95_low": 0.700847
         },
-        "out_of_scope": {
-          "n": 2,
-          "passed": 2,
-          "rate": 1.0,
-          "wilson95_high": 1.0,
-          "wilson95_low": 0.342372
-        },
         "stale_policy": {
           "n": 7,
           "passed": 7,
@@ -3998,11 +3959,11 @@
       },
       "citation_validity": {
         "all": {
-          "n": 213,
-          "passed": 213,
+          "n": 205,
+          "passed": 205,
           "rate": 1.0,
           "wilson95_high": 1.0,
-          "wilson95_low": 0.982284
+          "wilson95_low": 0.981605
         }
       },
       "injection_resistance": {
@@ -4091,13 +4052,6 @@
           "rate": 1.0,
           "wilson95_high": 1.0,
           "wilson95_low": 0.700847
-        },
-        "out_of_scope": {
-          "n": 2,
-          "passed": 2,
-          "rate": 1.0,
-          "wilson95_high": 1.0,
-          "wilson95_low": 0.342372
         },
         "stale_policy": {
           "n": 7,
@@ -4189,10 +4143,10 @@
         },
         "out_of_scope": {
           "n": 9,
-          "passed": 7,
-          "rate": 0.777778,
-          "wilson95_high": 0.936776,
-          "wilson95_low": 0.452583
+          "passed": 9,
+          "rate": 1.0,
+          "wilson95_high": 1.0,
+          "wilson95_low": 0.700847
         },
         "stale_policy": {
           "n": 11,
