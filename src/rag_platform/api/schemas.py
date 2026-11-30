@@ -284,6 +284,10 @@ class TraceDetail(BaseModel):
     fallback_reasons: list[str]
     stage_latency: list[StageLatency]
     retrieved: list[RetrievedChunk]
+    prompt_version: str | None = None
+    tokens_in: int = 0
+    tokens_out: int = 0
+    usd: float = 0.0
 
 
 class TracePage(BaseModel):
