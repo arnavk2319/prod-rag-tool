@@ -35,6 +35,7 @@ from rag_platform.auth.rbac import ADMIN, effective_roles
 from rag_platform.domain.errors import NotFound, PayloadTooLarge, ValidationFailed
 from rag_platform.services import answer_cache
 from rag_platform.services.answer_cache import AnswerCache
+from rag_platform.services.chat_pii import redacted_normalised
 from rag_platform.services.generation.rewrite import Turn
 from rag_platform.services.generation.service import GenerationResponse, GenerationService
 from rag_platform.services.request_limits import RequestLimits
@@ -281,7 +282,7 @@ async def _ask(
             prompt_v, chain_v = generation.cache_versions()
             cache_key = answer_cache.cache_key(
                 p.tenant_id, effective_roles(p.roles), ctx.labels, index_v, prompt_v, chain_v,
-                body.content,
+                redacted_normalised(body.content),
             )  # fmt: skip
     if cache_key and (hit := await cache.get(cache_key)) is not None:
         try:
