@@ -3,7 +3,10 @@
 Every metric the dashboard (`observability/grafana/dashboards/overview.json`) and the rules
 (`observability/prometheus/rules.yml`) reference must be exported by the api on `/metrics`.
 `tests/unit/test_obs_metric_contract.py` enforces it, and enforces that each metric below is documented here.
-`/metrics` is reachable only inside the `ragnet` network.
+Outside prod `/metrics` is open and reachable only inside the `ragnet` network. With `APP_ENV=prod` it
+answers 404 unless the scraper sends an admin or auditor bearer token (`authorization: credentials_file:`
+in `observability/prometheus/prometheus.yml`), or `METRICS_ENABLED_PUBLIC=true` is set and `/metrics` is
+blocked at the ingress.
 
 | Metric | Type | Labels | Meaning |
 |---|---|---|---|

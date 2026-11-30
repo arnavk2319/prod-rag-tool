@@ -1,7 +1,7 @@
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getToken, markUnauthorized, setToken } from '../api/auth';
 import { server } from '../mocks/server';
 import { fixtureFor } from '../mocks/handlers';
@@ -35,6 +35,21 @@ describe('Login', () => {
     expect(getToken()).toBe(issued);
     expect(screen.getByTestId('user-id')).toHaveTextContent('usr_01');
     expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain(issued);
+  });
+
+  it('refetches /v1/config with the token after login', async () => {
+    const auths: (string | null)[] = [];
+    server.use(
+      http.get('*/v1/config', ({ request }) => {
+        auths.push(request.headers.get('authorization'));
+        return HttpResponse.json(fixtureFor('get_config', '200') as object);
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp();
+    await fill(user);
+    await screen.findByText(/analyst · ten_01/);
+    await vi.waitFor(() => expect(auths.some((a) => a?.startsWith('Bearer '))).toBe(true));
   });
 
   it('wrong password shows a plain message', async () => {

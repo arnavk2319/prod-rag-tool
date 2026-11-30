@@ -53,6 +53,8 @@ export function useLogin() {
     onSuccess: (res) => {
       qc.clear();
       setToken(res.access_token);
+      // Anonymous config is trimmed in prod; refetch it now that the caller has a token.
+      void qc.invalidateQueries({ queryKey: ['config'] });
     },
   });
 }
