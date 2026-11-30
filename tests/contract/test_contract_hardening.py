@@ -19,6 +19,7 @@ from .schema_validator import validate
 SNAPSHOT = snap.SNAPSHOT
 OPS = snap.operations()
 ERROR_ENVELOPE = {"$ref": "#/components/schemas/ErrorEnvelope"}
+NOT_READY = {"$ref": "#/components/schemas/NotReady"}
 # Implemented by T-023, T-024, T-026, T-027 (need a database); the rest are 501 stubs.
 REAL_OPS = {
     "login", "get_me", "create_chat", "list_chats", "get_chat", "get_message_trace",
@@ -31,7 +32,7 @@ REAL_OPS = {
 STUB_OPS = [
     (m, p, o)
     for m, p, o in OPS
-    if p not in {"/healthz", "/metrics"} and o["operationId"] not in REAL_OPS
+    if p not in {"/healthz", "/readyz", "/metrics"} and o["operationId"] not in REAL_OPS
 ]
 
 
@@ -60,6 +61,9 @@ def test_every_non_2xx_response_has_json_envelope_only() -> None:
             if status.startswith("2"):
                 continue
             assert list(resp["content"]) == ["application/json"], (method, path, status)
+            if (path, status) == ("/readyz", "503"):  # probe body, see docs/api-contract.md
+                assert resp["content"]["application/json"]["schema"] == NOT_READY
+                continue
             assert resp["content"]["application/json"]["schema"] == ERROR_ENVELOPE
 
 
@@ -272,7 +276,6 @@ def test_probes() -> None:
     assert r.status_code == 200 and r.json() == {"status": "ok"}
     m = c.get("/metrics")
     assert m.status_code == 200 and m.headers["content-type"].startswith("text/plain")
-    assert c.get("/readyz").status_code == 501
 
 
 # --- runtime error handler vs contract  ---------------------

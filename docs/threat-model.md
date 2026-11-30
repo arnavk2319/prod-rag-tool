@@ -57,6 +57,7 @@ third-party model endpoints (local Ollama only; no paid LLM).
 | T-35 | This table drifts from the tests | script check | `tests/redteam/test_threat_model.py::test_every_threat_row_names_an_existing_test` | unit |
 | T-36 | Forged, replayed, expired, unknown-op or path-like job on the privileged-ops Redis channel (owner-role DB work) | HMAC-signed requests, 30 s expiry, replay marker, four-op allow-list, version regex, object-state rechecks in `dbadmin`; the API holds no owner credential | `tests/redteam/test_privileged_channel.py::test_forged_replayed_expired_unknown_and_path_like_jobs_are_all_dropped` | unit |
 | T-37 | Owner credential reaches the internet-facing API | file secret mounted into `dbadmin` only; no owner DSN in `compose.yaml`; the API and worker source never read it | `tests/integration/test_api_has_no_owner_credential.py::test_only_dbadmin_mounts_the_owner_secret` | unit |
+| T-38 | Information disclosure through the unauthenticated `/readyz` probe (hostnames, DSNs, versions, exception text) or probe flooding as a load amplifier | fixed-shape body (`ready` or per-dependency `ok`/`fail`), exception class logged only, 0.8 s per-check timeout, one real check per 2 s shared by all callers, bounded metric labels, no rate-limit bucket | `tests/api/test_readyz.py::test_postgres_down_is_503_with_fixed_shape` | unit |
 
 ## Known limits (documented, not hidden)
 - L-1 whitespace-split secrets (`sk-abcdefgh ijklmnop...`) are not redacted; L-2 character-spaced
