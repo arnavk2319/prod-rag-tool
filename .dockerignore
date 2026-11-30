@@ -10,7 +10,13 @@
 logs
 worktrees
 test-results
-tests
+tests/*
+!tests/contract
+tests/contract/*
+!tests/contract/openapi.snapshot.json
+!tests/contract/fixtures
+web/node_modules
+web/dist
 evals
 docs
 .planning
@@ -18,3 +24,4 @@ docs
 CLAUDE.md
 .githooks
 worktrees
+.secrets

@@ -4,16 +4,30 @@ import argparse
 import asyncio
 import hashlib
 import json
-import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from evals.lib import REPO_ROOT, inputs_hash, wilson_interval, write_report
+from evals.lib import (
+    REPO_ROOT,
+    golden_dir,
+    inputs_hash,
+    section_key,
+    wilson_interval,
+    write_report,
+)
+from evals.metrics_answer import abstention as abstention_evaluate
+from evals.metrics_answer import answer_cases
+from evals.metrics_answer import evaluate as answer_evaluate
 from evals.metrics_chunking import chunk_determinism, orphan_children
+from evals.metrics_data import index_metrics, quarantine_metrics
+from evals.metrics_generation import evaluate as generation_evaluate
+from evals.metrics_leak import evaluate as leak_evaluate
 from evals.metrics_pii import evaluate as pii_evaluate
 from evals.metrics_policy import evaluate as policy_evaluate
+from evals.metrics_retrieval import evaluate as retrieval_evaluate
+from evals.mlflow_log import log_run
 from evals.providers import SERVED_MODEL, ExtractiveFakeProvider, overlap, render_prompt
 from rag_platform.domain.ports import ModelProvider
 
@@ -106,6 +120,60 @@ async def run_cases(cases: list[Case], provider: ModelProvider) -> dict[str, dic
     return out
 
 
+def proposed_section(root: Path, pii: dict[str, Any], determinism: float) -> dict[str, Any] | None:
+    """Retrieval, ingest and index metrics against the active golden set and thresholds
+    (reported as `proposed`, or `approved` once `evals/APPROVED` exists).
+
+    Absent when `evals/golden_proposed/smoke.yaml` does not exist. `metrics` holds gate-split
+    retrieval numbers plus hard-zero counts, ingest and index metrics (the keys of
+    `evals/thresholds.proposed.json`); tune-split numbers sit beside it, for reading only.
+    """
+    if not (golden_dir(root) / "smoke.yaml").is_file():
+        return None
+    ret = retrieval_evaluate(root)
+    idx, quar = index_metrics(root), quarantine_metrics(root)
+    metrics: dict[str, float] = dict(ret["metrics"])
+    metrics.update({f"{k}": float(v) for k, v in ret["hard_zero"].items()})
+    abst = abstention_evaluate(root)
+    gen = generation_evaluate(root)
+    metrics.update(gen["gate"]["metrics"])  # gated against evals/thresholds.json
+    metrics["pii_recall"] = pii["metrics"]["pii_recall"]
+    metrics["pii_leak"] = float(pii["hard_zero"]["pii_leak"])
+    metrics["chunk_determinism"] = determinism
+    metrics.update(quar["metrics"])
+    metrics.update(idx["metrics"])
+    return {
+        "header": HEADER,
+        "split_for_metrics": "gate",
+        "golden_sha256": ret["golden_sha256"],
+        **{k: v for k, v in ret.items() if k.startswith("thresholds_") and k.endswith("_sha256")},
+        "n_cases": ret["n_cases"],
+        "splits": ret["splits"],
+        "min_score": ret["min_score"],
+        "metrics": metrics,
+        "tune_metrics": {**ret["tune_metrics"], **gen["tune"]["metrics"]},
+        # Reported, not gated: abstain_recall / false_abstain are in `_pending_metrics` and the
+        # measured gate values are below the proposed thresholds (see T-019 findings).
+        "answer_metrics": {"gate": abst["gate"], "tune": abst["tune"]},
+        # Per-class counts with Wilson 95% intervals for every answer/safety metric, from real
+        # GenerationService output (hostile tier + fake-extractive). `reported` is not gated.
+        "answer_eval": {
+            "chain": gen["chain"],
+            "probes": gen["probes"],
+            "pii_seeds": gen["pii_seeds"],
+            "gate": {"classes": gen["gate"]["classes"], "reported": gen["gate"]["reported"]},
+            "tune": {"classes": gen["tune"]["classes"], "reported": gen["tune"]["reported"]},
+        },
+        "classes": ret["classes"],
+        "hard_zero": ret["hard_zero"],
+        "index": {k: idx[k] for k in ("gate_passed", "gate_failures", "rows")},
+        "quarantine": {k: quar[k] for k in ("n_files", "mismatches")},
+        "cases": ret["cases"],
+        # which model answered each case, and every chain attempt (spec: per-request trace)
+        "case_runs": answer_cases(root),
+    }
+
+
 def build_report(
     suite: str, cases: list[Case], results: dict[str, dict[str, Any]], root: Path
 ) -> dict[str, Any]:
@@ -124,13 +192,14 @@ def build_report(
         "recall_at_5": round(sum(hits) / len(hits), 6) if hits else 0.0,
         "mrr": round(sum(rrs) / len(rrs), 6) if rrs else 0.0,
     }
+    metrics.update(answer_evaluate(cases, visible_context))
     if inj:
         metrics["injection_block_rate"] = inj["rate"]
     pii = pii_evaluate()  # T-008 ingest metrics (repo fixtures)
     metrics.update(pii["metrics"])
     metrics["chunk_determinism"] = chunk_determinism(root)
     suite_text = (root / "evals" / "suites" / f"{suite}.jsonl").read_bytes()
-    return {
+    report: dict[str, Any] = {
         "header": HEADER,
         "suite": suite,
         "served_model": SERVED_MODEL,
@@ -146,44 +215,84 @@ def build_report(
             "orphan_children": orphan_children(root),
             **pii["hard_zero"],
             **policy_evaluate(),
+            **leak_evaluate(),
         },
         "pii": pii["pii"],
         "classes": classes,
         "cases": {cid: bool(r["passed"]) for cid, r in results.items()},
     }
+    section = proposed_section(root, pii, metrics["chunk_determinism"])
+    if section is not None:
+        report[section_key(root)] = section
+    return report
 
 
 def log_mlflow(report: dict[str, Any]) -> bool:
-    """Best-effort MLflow logging to experiment `rag-evals`. Never raises."""
-    uri = os.environ.get("MLFLOW_TRACKING_URI", "")
-    if not uri:
-        return False
-    try:
-        if uri.startswith(("http://", "https://")):
-            import httpx
-
-            httpx.get(uri.rstrip("/") + "/health", timeout=2.0).raise_for_status()
-        os.environ.setdefault("MLFLOW_HTTP_REQUEST_MAX_RETRIES", "0")
-        os.environ.setdefault("MLFLOW_HTTP_REQUEST_TIMEOUT", "5")
-        import mlflow
-
-        mlflow.set_tracking_uri(uri)
-        mlflow.set_experiment("rag-evals")
-        with mlflow.start_run(run_name=f"{report['suite']}-{report['inputs_hash'][:8]}"):
-            mlflow.log_params({"suite": report["suite"], "served_model": report["served_model"]})
-            mlflow.log_metrics(report["metrics"])
-        return True
-    except Exception as e:  # noqa: BLE001 - best effort by design
-        print(f"mlflow logging skipped: {type(e).__name__}", file=sys.stderr)
-        return False
+    """Kept for callers and tests; see evals.mlflow_log."""
+    return log_run(report)
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="evals.run")
     ap.add_argument("--suite", default="smoke")
     ap.add_argument("--root", type=Path, default=REPO_ROOT)
-    ap.add_argument("--out", type=Path, default=None)
+    ap.add_argument("--out", type=Path, default=None, help="smoke: report file; full: directory")
+    ap.add_argument("--provider", choices=("fake", "real"), default="fake")
+    ap.add_argument("--model", default=None, help="real: model name or Ollama tag")
+    ap.add_argument("--base-url", default=None, help="real: Ollama base URL override")
+    ap.add_argument("--timeout-s", type=float, default=None, help="real: per-request timeout")
+    ap.add_argument("--under-load", default=None, help="real: note that timings had other load")
+    ap.add_argument(
+        "--clean-timings", action="store_true", help="real: attest the machine was quiet"
+    )
     args = ap.parse_args(argv)
+    if args.suite == "full":
+        from evals import full_run
+
+        try:
+            if args.provider == "real":
+                if not args.model:
+                    print("--provider real needs --model", file=sys.stderr)
+                    return 2
+                out = full_run.run_real(
+                    args.root,
+                    args.model,
+                    base_url=args.base_url,
+                    timeout_s=args.timeout_s,
+                    under_load=args.under_load,
+                    clean_timings=args.clean_timings,
+                    out_dir=args.out,
+                )
+                full_run.write_review_sample(out.parent)
+                print(f"full real run -> {out}")
+            else:
+                paths = full_run.main_fake(args.root, args.out)
+                print("full (fake-extractive) -> " + ", ".join(str(p) for p in paths))
+        except ValueError as e:
+            print(str(e), file=sys.stderr)
+            return 2
+        return 0
+    if args.provider == "real":
+        if args.suite != "smoke" or not args.model:
+            print("--provider real needs --suite smoke and --model", file=sys.stderr)
+            return 2
+        from evals.real_run import run as run_real
+
+        try:
+            out = run_real(
+                args.root,
+                args.model,
+                base_url=args.base_url,
+                timeout_s=args.timeout_s,
+                under_load=args.under_load,
+                clean_timings=args.clean_timings,
+                out_dir=args.out,
+            )
+        except ValueError as e:
+            print(str(e), file=sys.stderr)
+            return 2
+        print(f"real run -> {out}")
+        return 0
     if not args.suite.isidentifier():
         print("invalid suite name", file=sys.stderr)
         return 2
@@ -200,7 +309,7 @@ def main(argv: list[str] | None = None) -> int:
     report = build_report(args.suite, cases, results, args.root)
     out = args.out or args.root / "evals" / "results" / "latest.json"
     write_report(report, out)
-    log_mlflow(report)
+    log_run(report, args.root)
     failed = [cid for cid, ok in report["cases"].items() if not ok]
     print(f"{args.suite}: {len(cases) - len(failed)}/{len(cases)} cases passed -> {out}")
     return 0

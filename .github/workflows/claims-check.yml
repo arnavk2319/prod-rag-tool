@@ -1,0 +1,20 @@
+name: claims-check
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  UV_FROZEN: "1"
+jobs:
+  claims-check:
+    name: claims-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e
+      - run: uv sync
+      - run: uv run python -m tools.claims_check

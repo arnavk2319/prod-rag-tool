@@ -108,7 +108,8 @@ def test_every_non_2xx_response_uses_error_envelope() -> None:
         assert {"401", "403", "404", "409", "413", "422", "429", "503", "500"} <= set(errors)
         for status in errors:
             ref = op["responses"][status]["content"]["application/json"]["schema"]["$ref"]
-            assert ref == "#/components/schemas/ErrorEnvelope", f"{method} {path} {status}"
+            want = "NotReady" if (path, status) == ("/readyz", "503") else "ErrorEnvelope"
+            assert ref == f"#/components/schemas/{want}", f"{method} {path} {status}"
         assert "Retry-After" in op["responses"]["429"]["headers"]
 
 

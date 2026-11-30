@@ -10,20 +10,20 @@ import uuid
 from collections import defaultdict
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from datetime import datetime
 from typing import Any, LiteralString
 
 import psycopg
-from psycopg import sql
 from psycopg.errors import (
     DataError,
     ForeignKeyViolation,
     InvalidTextRepresentation,
     UniqueViolation,
 )
-from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from rag_platform.adapters._pg import tx
 from rag_platform.domain.errors import Conflict, NotFound, ValidationFailed
 from rag_platform.domain.policy import (
     ALLOWED,
@@ -121,6 +121,13 @@ _PREVIOUS: LiteralString = (
 ).replace("__COLS__", _COLS)
 
 
+# Connection a caller (the index-version commit) lends to this repository for one block, so a
+# policy transition lands in the caller's transaction. The caller commits or rolls back.
+_BOUND: ContextVar[psycopg.AsyncConnection[dict[str, Any]] | None] = ContextVar(
+    "policy_bound_conn", default=None
+)
+
+
 def _is_uuid(value: str) -> bool:
     try:
         uuid.UUID(value)
@@ -130,22 +137,29 @@ def _is_uuid(value: str) -> bool:
 
 
 class SqlPolicyRepository:
-    """`role` is applied with SET ROLE on every connection (tests and workers use `rag_app`)."""
+    """`role` is applied with SET LOCAL ROLE in every transaction (tests use `rag_app`)."""
 
     def __init__(self, dsn: str, *, role: str | None = "rag_app") -> None:
         self._dsn = dsn.replace("postgresql+psycopg://", "postgresql://")
         self._role = role
 
     @asynccontextmanager
+    async def bind(self, conn: psycopg.AsyncConnection[dict[str, Any]]) -> AsyncIterator[None]:
+        """Run every repository call inside the block on `conn` (no commit here)."""
+        token = _BOUND.set(conn)
+        try:
+            yield
+        finally:
+            _BOUND.reset(token)
+
+    @asynccontextmanager
     async def _tx(self) -> AsyncIterator[psycopg.AsyncConnection[dict[str, Any]]]:
-        async with await psycopg.AsyncConnection.connect(
-            self._dsn, row_factory=dict_row
-        ) as conn:  # commits on success, rolls back on any exception
-            if self._role:
-                # The role is a constructor argument composed with psycopg sql.Identifier (quoted
-                # as an identifier), never request input.
-                # nosemgrep
-                await conn.execute(sql.SQL("SET ROLE {}").format(sql.Identifier(self._role)))
+        bound = _BOUND.get()
+        if bound is not None:
+            yield bound
+            return
+        # commits on success, rolls back on any exception; role is SET LOCAL (ADR-0011)
+        async with tx(self._dsn, role=self._role) as conn:
             yield conn
 
     @staticmethod

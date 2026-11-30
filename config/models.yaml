@@ -1,0 +1,62 @@
+{
+ "version": "1",
+ "breaker_failures": 5,
+ "breaker_reset_s": 30,
+ "health_ttl_s": 15,
+ "retry_backoff_s": 0.25,
+ "models": [
+  {
+   "name": "qwen",
+   "kind": "ollama",
+   "model_id": "qwen3:4b-instruct-2507-q4_K_M",
+   "base_url": "http://localhost:11434",
+   "enabled": true,
+   "connect_timeout_s": 3,
+   "timeout_s": 60,
+   "max_output_tokens": 400,
+   "temperature": 0,
+   "num_ctx": 4096,
+   "json_schema": true,
+   "stop": [
+    "<|im_end|>"
+   ]
+  },
+  {
+   "name": "gemma",
+   "kind": "ollama",
+   "model_id": "gemma3:4b-it-q4_K_M",
+   "base_url": "http://localhost:11434",
+   "enabled": true,
+   "connect_timeout_s": 3,
+   "timeout_s": 60,
+   "max_output_tokens": 400,
+   "temperature": 0,
+   "num_ctx": 4096,
+   "json_schema": true,
+   "stop": [
+    "<end_of_turn>"
+   ]
+  },
+  {
+   "name": "llama",
+   "kind": "ollama",
+   "model_id": "llama3.2:3b-instruct-q4_K_M",
+   "base_url": "http://localhost:11434",
+   "enabled": true,
+   "connect_timeout_s": 3,
+   "timeout_s": 60,
+   "max_output_tokens": 400,
+   "temperature": 0,
+   "num_ctx": 4096,
+   "json_schema": true,
+   "stop": [
+    "<|eot_id|>"
+   ]
+  },
+  {
+   "name": "fake-extractive",
+   "kind": "fake-extractive",
+   "enabled": true
+  }
+ ]
+}

@@ -10,6 +10,13 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from rag_platform.ingest_settings import get_ingest_settings
+
+
+def base64_limit(max_bytes: int) -> int:
+    """Longest base64 text for `max_bytes` decoded bytes (4/3 growth plus padding slack)."""
+    return (max_bytes * 4) // 3 + 8
+
 
 class _Request(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -80,6 +87,7 @@ class ServiceStatus(StrEnum):
     ok = "ok"
     degraded = "degraded"
     down = "down"
+    not_started = "not_started"
 
 
 class ServiceLink(BaseModel):
@@ -133,7 +141,7 @@ class DocumentCreate(_Request):
     title: str = Field(min_length=1, max_length=512)
     filename: str = Field(min_length=1, max_length=255)
     content_type: str
-    content_base64: str
+    content_base64: str = Field(max_length=base64_limit(get_ingest_settings().max_upload_bytes))
     acl_labels: list[str] = Field(default_factory=list)
     effective_date: date | None = None
 
@@ -283,6 +291,18 @@ class TracePage(BaseModel):
     next_cursor: str | None
 
 
+class PolicySummary(BaseModel):
+    """Pipeline policy of an index version (ADR-0006); read from Postgres, no document content."""
+
+    change_kind: str
+    change_reason: str
+    embedder: str
+    chunker_version: str
+    status: str
+    policy_hash: str
+    mlflow_synced: bool
+
+
 class IndexVersion(BaseModel):
     version: str
     status: IndexVersionStatus
@@ -290,6 +310,7 @@ class IndexVersion(BaseModel):
     gate_metrics: dict[str, float]
     parent: str | None
     created_at: datetime
+    policy: PolicySummary | None = None
 
 
 class IndexVersionPage(BaseModel):
@@ -365,3 +386,8 @@ class SystemHealth(BaseModel):
 
 class HealthStatus(BaseModel):
     status: str
+
+
+class NotReady(BaseModel):
+    status: str
+    checks: dict[str, str]

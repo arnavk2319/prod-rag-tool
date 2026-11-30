@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from rag_platform.api.app import create_app
 from rag_platform.api.errors import envelope
 from rag_platform.domain import errors as domain_errors
+from tests import auth_helpers
 
 from . import test_openapi_snapshot as snap
 from .schema_validator import validate
@@ -18,7 +19,22 @@ from .schema_validator import validate
 SNAPSHOT = snap.SNAPSHOT
 OPS = snap.operations()
 ERROR_ENVELOPE = {"$ref": "#/components/schemas/ErrorEnvelope"}
-STUB_OPS = [(m, p, o) for m, p, o in OPS if p not in {"/healthz", "/metrics"}]
+NOT_READY = {"$ref": "#/components/schemas/NotReady"}
+# Implemented by T-023, T-024, T-026, T-027 (need a database); the rest are 501 stubs.
+REAL_OPS = {
+    "login", "get_me", "create_chat", "update_chat", "list_chats", "get_chat", "get_message_trace",
+    "list_documents", "get_document", "get_trace", "create_document", "get_job",
+    "list_index_versions", "commit_index_version", "rollback_index_version",
+    "get_flag", "put_flag", "list_audit", "verify_audit", "get_system_health",
+    "create_message", "list_traces", "get_chunk", "get_config",
+    "get_registry_pointers", "put_registry_pointers", "delete_chat", "delete_document",
+    "stage_index_version", "list_quarantine", "release_quarantine", "delete_quarantine",
+}  # fmt: skip
+STUB_OPS = [
+    (m, p, o)
+    for m, p, o in OPS
+    if p not in {"/healthz", "/readyz", "/metrics"} and o["operationId"] not in REAL_OPS
+]
 
 
 def _fill(path: str) -> str:
@@ -26,7 +42,10 @@ def _fill(path: str) -> str:
 
 
 def _client() -> TestClient:
-    return TestClient(create_app(), raise_server_exceptions=False)
+    # admin token: allowed on every guarded operation, so stubs are reached (auth is T-023)
+    return TestClient(
+        create_app(), raise_server_exceptions=False, headers=auth_helpers.bearer("admin")
+    )
 
 
 # --- snapshot structure -------------------------------------------------------------------
@@ -43,6 +62,9 @@ def test_every_non_2xx_response_has_json_envelope_only() -> None:
             if status.startswith("2"):
                 continue
             assert list(resp["content"]) == ["application/json"], (method, path, status)
+            if (path, status) == ("/readyz", "503"):  # probe body, see docs/api-contract.md
+                assert resp["content"]["application/json"]["schema"] == NOT_READY
+                continue
             assert resp["content"]["application/json"]["schema"] == ERROR_ENVELOPE
 
 
@@ -235,16 +257,22 @@ def test_stub_returns_501_with_envelope(method: str, path: str) -> None:
         assert body["error"]["request_id"] == resp.headers["X-Request-ID"]
 
 
-def test_colon_path_stubs_are_routed() -> None:
-    colon = [(m, p) for m, p, _ in STUB_OPS if ":" in p]
+def test_colon_paths_are_routed() -> None:
+    # no colon route is a stub any more: an anonymous call must reach the auth guard (401),
+    # not fall through to 404/405, which would mean the `{id}:verb` path is not routed
+    colon = [(m, p) for m, p, _ in OPS if ":" in p]
     assert colon, "expected audit:verify style path"
+    anon = TestClient(create_app(), raise_server_exceptions=False)
     for m, p in colon:
-        assert _client().request(m.upper(), p).status_code == 501
+        assert anon.request(m.upper(), _fill(p)).status_code == 401, p
 
 
-def test_stub_echoes_valid_request_id() -> None:
-    resp = _client().get("/v1/me", headers={"X-Request-ID": "req-12345678"})
-    assert resp.status_code == 501
+def test_error_response_echoes_valid_request_id() -> None:
+    # no stub GET route is left: an unauthenticated call still goes through the envelope handler
+    resp = TestClient(create_app(), raise_server_exceptions=False).get(
+        "/v1/admin/quarantine", headers={"X-Request-ID": "req-12345678"}
+    )
+    assert resp.status_code == 401
     assert resp.headers["X-Request-ID"] == "req-12345678"
     assert resp.json()["error"]["request_id"] == "req-12345678"
 
@@ -255,7 +283,6 @@ def test_probes() -> None:
     assert r.status_code == 200 and r.json() == {"status": "ok"}
     m = c.get("/metrics")
     assert m.status_code == 200 and m.headers["content-type"].startswith("text/plain")
-    assert c.get("/readyz").status_code == 501
 
 
 # --- runtime error handler vs contract  ---------------------

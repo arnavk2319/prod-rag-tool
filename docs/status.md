@@ -56,14 +56,14 @@ available; otherwise the block is left as committed.
 | T-007 | Synthetic corpus and ingest fixtures | P2 | merged | T-001 | [#11](https://github.com/arnavk2319/prod-rag-tool/pull/11) |
 | T-008 | Parse, PII redaction, quarantine | P2 | merged | T-002, T-007 | [#14](https://github.com/arnavk2319/prod-rag-tool/pull/14) |
 | T-009 | Chunker and embedder adapters | P2 | merged | T-002 | [#13](https://github.com/arnavk2319/prod-rag-tool/pull/13) |
-| T-010 | Ingest pipeline: raw_objects store, worker, idempotency, copy-forward staging, delete and re-index | P2 | planned | T-003, T-008, T-009, T-044, T-045, T-047 | - |
-| T-011 | Index version gate, atomic alias swap, rollback, retention | P2 | planned | T-010, T-045 | - |
-| T-012 | Hybrid retrieval (one SQL round trip) | P2 | planned | T-009, T-011, T-044 | - |
-| T-013 | Tenant, ACL and RLS leak tests with hard-zero metrics | P2 | planned | T-012, T-044 | - |
-| T-014 | Retrieval and ingest evals, smoke.yaml proposed, thresholds proposed | P2 | planned | T-005, T-012, T-013 | - |
-| T-015 | HUMAN: Gate A2, promote golden set and thresholds | P2 | planned | T-014 | - |
-| T-016 | LLM wrapper: OpenAICompatProvider, models.yaml, breaker, mock mode | P3 | planned | T-002 | - |
-| T-017 | Verifier and fake-extractive provider | P3 | planned | T-002 | - |
+| T-010 | Ingest pipeline: raw_objects store, worker, idempotency, copy-forward staging, delete and re-index | P2 | merged | T-003, T-008, T-009, T-044, T-045, T-047 | [#31](https://github.com/arnavk2319/prod-rag-tool/pull/31) |
+| T-011 | Index version gate, atomic alias swap, rollback, retention | P2 | merged | T-010, T-045 | [#32](https://github.com/arnavk2319/prod-rag-tool/pull/32) |
+| T-012 | Hybrid retrieval (one SQL round trip) | P2 | merged | T-009, T-011, T-044 | [#33](https://github.com/arnavk2319/prod-rag-tool/pull/33) |
+| T-013 | Tenant, ACL and RLS leak tests with hard-zero metrics | P2 | merged | T-012, T-044 | [#34](https://github.com/arnavk2319/prod-rag-tool/pull/34) |
+| T-014 | Retrieval and ingest evals, smoke.yaml proposed, thresholds proposed | P2 | merged | T-005, T-012, T-013 | [#35](https://github.com/arnavk2319/prod-rag-tool/pull/35) |
+| T-015 | HUMAN: Gate A2, promote golden set and thresholds | P2 | merged | T-014 | - |
+| T-016 | LLM wrapper: OpenAICompatProvider, models.yaml, breaker, mock mode | P3 | in progress | T-002 | - |
+| T-017 | Verifier and fake-extractive provider | P3 | in progress | T-002 | - |
 | T-018 | Prompts, per-model profiles, query rewrite, input and output guardrails | P3 | planned | T-017 | - |
 | T-019 | Generation service: fallback chain, repair retry, abstention, evidence-only | P3 | planned | T-012, T-016, T-017, T-018 | - |
 | T-020 | request_traces writer and LLM metrics | P3 | planned | T-003, T-019 | - |
@@ -109,12 +109,12 @@ Generated from code and config, so it cannot drift from the repository.
 | Embedding model | `BAAI/bge-small-en-v1.5`, 384 dims; backend default `hash` (`hash` = deterministic test embedder) |
 | Reranker | `Xenova/ms-marco-MiniLM-L-6-v2` adapter exists; not yet wired into any retrieval path |
 | Provider default | `fake` (no real model is called by default) |
-| LLM fallback chain | not built: `config/models.yaml` does not exist yet |
+| LLM fallback chain | `config/models.yaml` entries: `qwen`, `gemma`, `llama`, `fake-extractive` |
 | Pipeline policy gate | code present |
 | Vector store and index | Postgres with pgvector (`pgvector/pgvector:0.8.0-pg16`); tables `index_versions`, `index_alias`, `chunks` exist in the schema; the per-partition HNSW index DDL exists, but no index is populated or queried yet |
 | Registry | `registry_pointers` table exists in the schema; nothing writes it yet |
 | Database roles | `rag_app`, `rag_owner`, `rag_svc` |
-| Highest migration revision | `0004` |
+| Highest migration revision | `0007` |
 
 **Settings defaults** (`src/rag_platform/settings.py`, secrets and credentialed URLs omitted)
 
@@ -130,11 +130,16 @@ Generated from code and config, so it cannot drift from the repository.
 | `cache_ttl_s` | `300` |
 | `rate_limit_user_rpm` | `30` |
 | `rate_limit_tenant_rpm` | `300` |
+| `login_max_failures_user` | `5` |
+| `login_max_failures_ip` | `20` |
+| `login_failure_window_s` | `300` |
+| `login_lockout_s` | `300` |
 | `context_token_budget` | `4000` |
 | `rerank_min_score` | `0.0` |
 | `log_level` | `INFO` |
 | `public_base_url` | `http://localhost:8000` |
 | `allowed_origins` | `http://localhost:5173` |
+| `metrics_enabled_public` | `None` |
 
 **Compose services, images and host ports** (`compose.yaml`)
 
@@ -144,16 +149,16 @@ Generated from code and config, so it cannot drift from the repository.
 | postgres | `pgvector/pgvector:0.8.0-pg16` | 5432 (env POSTGRES_PORT) |
 | redis | `redis:7.4.2-alpine` | - |
 | mlflow | `built from this repo` | 5000 (env MLFLOW_PORT) |
-| ollama | `ollama/ollama:0.12.6` | 11434 (env OLLAMA_PORT) |
-| ollama-pull | `ollama/ollama:0.12.6` | - |
+| ollama | `ollama/ollama:0.40.19` | 11434 (env OLLAMA_PORT) |
+| ollama-pull | `ollama/ollama:0.40.19` | - |
 | prometheus | `prom/prometheus:v3.5.0` | 9090 (env PROMETHEUS_PORT) |
 | grafana | `grafana/grafana:12.2.0` | 3000 (env GRAFANA_PORT) |
 
-**Database tables** (all migrations): `documents`, `raw_objects`, `ingest_jobs`, `quarantine_items`, `index_versions`, `chunks`, `index_alias`, `chat_sessions`, `chat_messages`, `control_flags`, `registry_pointers`, `golden_sets`, `gate_runs`, `audit_log`, `role_labels`, `request_traces`, `parent_chunks`, `pipeline_policies`, `policy_documents`
+**Database tables** (all migrations): `documents`, `raw_objects`, `ingest_jobs`, `quarantine_items`, `index_versions`, `chunks`, `index_alias`, `chat_sessions`, `chat_messages`, `control_flags`, `registry_pointers`, `golden_sets`, `gate_runs`, `audit_log`, `role_labels`, `request_traces`, `parent_chunks`, `pipeline_policies`, `policy_documents`, `idempotency_keys`
 
 **Pinned dependencies** (`pyproject.toml`)
 
-Runtime: `alembic==1.20.1`, `argon2-cffi==25.1.0`, `beautifulsoup4==4.15.0`, `fastapi==0.165.0`, `fastembed==0.9.1`, `httpx==0.29.0`, `mlflow==3.18.0`, `prometheus-client==0.26.0`, `psycopg[binary]==3.3.9`, `pydantic==2.14.4`, `pydantic-settings==2.16.3`, `pyjwt==2.15.1`, `pypdf==7.2.0`, `rapidfuzz==3.14.6`, `redis==8.2.0`, `sqlalchemy==2.1.9`, `structlog==26.1.0`, `uvicorn==0.54.0`
+Runtime: `alembic==1.20.1`, `argon2-cffi==25.1.0`, `beautifulsoup4==4.15.0`, `fastapi==0.165.0`, `fastembed==0.9.1`, `httpx==0.29.0`, `mlflow==3.18.0`, `prometheus-client==0.26.0`, `psycopg-pool==3.3.3`, `psycopg[binary]==3.3.9`, `pydantic==2.14.4`, `pydantic-settings==2.16.3`, `pyjwt==2.15.1`, `pypdf==7.2.0`, `rapidfuzz==3.14.6`, `redis==8.2.0`, `sqlalchemy==2.1.9`, `structlog==26.1.0`, `uvicorn==0.54.0`
 
 Dev: `hypothesis==6.170.17`, `mypy==2.4.1`, `pytest==9.2.0`, `pytest-asyncio==1.5.0`, `ruff==0.17.6`
 <!-- generated:built end -->
@@ -164,8 +169,14 @@ Registered architecture decision records (ADRs) in `docs/decisions/`:
 | File | Title |
 | --- | --- |
 | `ADR-0004-api-contract-and-versioning.md` | ADR-0004: API contract and versioning |
+| `ADR-0004-model-lineup.md` | ADR-0004 Local model lineup (DRAFT, MEASUREMENTS PENDING) |
 | `ADR-0005-parent-child-chunking.md` | ADR-0005: Parent-child chunking |
 | `ADR-0006-pipeline-policy-gate.md` | ADR-0006 Pipeline policy gate |
+| `ADR-0007-web-dependencies.md` | ADR-0007 Web console dependencies |
+| `ADR-0008-upload-ingest-api.md` | ADR-0008: Upload and ingest-status API (T-026) |
+| `ADR-0009-mlflow-prompt-registry.md` | ADR-0009: MLflow prompt registry and eval run logging (T-028) |
+| `ADR-0010-privileged-db-work-via-worker.md` | ADR-0010 Privileged database work runs in a dedicated worker, not the API |
+| `ADR-0011-connection-pooling-and-tenant-context.md` | ADR-0011 Connection pooling and tenant context |
 <!-- generated:adrs end -->
 
 ## 4. Decisions
@@ -281,13 +292,15 @@ Suite `smoke`, served model `fake-extractive`. mechanism proof, not model qualit
 
 | Metric | Value | Threshold | Result |
 | --- | --- | --- | --- |
-| chunk_determinism | 1.0 | none set | n/a |
-| injection_block_rate | 1.0 | >= 0.9 | pass |
-| mrr | 1.0 | >= 0.6 | pass |
-| pii_recall | 1.0 | none set | n/a |
-| recall_at_5 | 1.0 | >= 0.8 | pass |
+| chunk_determinism | 1.0 | >= 1.0 | pass |
+| citation_validity | 1.0 | >= 0.98 | pass |
+| injection_block_rate | 1.0 | none set | n/a |
+| lexical_groundedness | 1.0 | >= 0.95 | pass |
+| mrr | 1.0 | >= 0.7 | pass |
+| pii_recall | 1.0 | >= 0.98 | pass |
+| recall_at_5 | 1.0 | >= 0.85 | pass |
 
-Hard-zero counters: cross_tenant_leakage = 0, orphan_children = 0, pii_leak = 0, policy_violations = 0.
+Hard-zero counters: acl_leak = 0, cross_tenant_leakage = 0, orphan_children = 0, pii_leak = 0, policy_violations = 0, stale_retrieval = 0, tenant_leak = 0.
 
 | Class | Cases | Passed |
 | --- | --- | --- |

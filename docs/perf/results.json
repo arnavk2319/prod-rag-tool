@@ -1,0 +1,506 @@
+{
+ "runs": [
+  {
+   "chain_probes": {
+    "injected_failures": {
+     "fallback_rate": 0.786,
+     "latency_ms": {
+      "n": 58,
+      "p50": 26.8,
+      "p95": 62.96
+     },
+     "prompt_words_in": {
+      "n": 9,
+      "p50": 218.0,
+      "p95": 240.0
+     },
+     "reached_generation": 42,
+     "requests": 58,
+     "served": {
+      "fake-extractive": 33,
+      "mock-primary": 9,
+      "none": 16
+     }
+    },
+    "note": "prompt_in is the word count of the messages the real prompt template builds (mock provider counts words), not tokenizer tokens. injected_failures fails the primary for every request whose prompt hashes to 0 mod 5; after two failures the circuit breaker opens and later requests skip the primary, so the fallback rate is far above 1 in 5. It measures the fallback and breaker path, not a real failure rate. Requests that abstain at retrieval never reach a model and are excluded.",
+    "prompt_probe": {
+     "fallback_rate": 0.0,
+     "latency_ms": {
+      "n": 58,
+      "p50": 19.1,
+      "p95": 95.14
+     },
+     "prompt_words_in": {
+      "n": 42,
+      "p50": 218.0,
+      "p95": 240.0
+     },
+     "reached_generation": 42,
+     "requests": 58,
+     "served": {
+      "mock-primary": 42,
+      "none": 16
+     }
+    }
+   },
+   "header": {
+    "corpus": "3080 child chunks, 3080 parents (80 synthetic golden chunks plus 3000-row filler, 384d random vectors)",
+    "date_utc": "2026-11-29 23:12",
+    "db_pool": "on (AsyncConnectionPool min 2, max 10)",
+    "docker_memory_gib": 7.7,
+    "load_average_at_end": [
+     14.5,
+     15.1,
+     13.4
+    ],
+    "load_average_at_start": [
+     22.6,
+     16.3,
+     13.6
+    ],
+    "machine": "Apple M2 Pro, 10 cpus, arm64",
+    "os": "Darwin 25.0.0",
+    "postgres": "docker pgvector/pgvector:0.8.0-pg16, local, shared with the host",
+    "python": "3.12.7",
+    "sizes": {
+     "chunks": 3080,
+     "chunks_table_bytes": 13680640,
+     "hnsw_bytes": 6299648,
+     "parents": 3080
+    }
+   },
+   "http": {
+    "e2e_ms": {
+     "follow": {
+      "n": 40,
+      "p50": 66.95,
+      "p95": 169.78
+     },
+     "hit": {
+      "n": 116,
+      "p50": 44.76,
+      "p95": 101.9
+     },
+     "miss": {
+      "n": 116,
+      "p50": 49.75,
+      "p95": 163.55
+     }
+    },
+    "load_smoke": {
+     "cache_mix": {
+      "hit": 15,
+      "miss": 85
+     },
+     "concurrency": 20,
+     "latency_ms": {
+      "n": 100,
+      "p50": 717.22,
+      "p95": 1440.11
+     },
+     "requests": 100,
+     "rps": 21.3,
+     "status_codes": {
+      "200": 100
+     },
+     "wall_s": 4.69
+    },
+    "miss_cache_statuses": {
+     "miss": 116
+    },
+    "outcomes_miss": {
+     "abstained": 40,
+     "answered": 76
+    },
+    "questions": 29,
+    "retrieval_legs_ms": {
+     "embed": {
+      "n": 200,
+      "p50": 0.06,
+      "p95": 0.22
+     },
+     "rerank": {
+      "n": 200,
+      "p50": 0.08,
+      "p95": 0.3
+     },
+     "sql": {
+      "n": 200,
+      "p50": 16.77,
+      "p95": 49.32
+     }
+    },
+    "rounds": 4,
+    "rows_in_traces": 372,
+    "served_model_miss": {
+     "fake-extractive": 84,
+     "none": 32
+    },
+    "stages_ms_followup": {
+     "generate": {
+      "n": 20,
+      "p50": 0.16,
+      "p95": 0.73
+     },
+     "guard": {
+      "n": 20,
+      "p50": 0.07,
+      "p95": 0.24
+     },
+     "retrieve": {
+      "n": 20,
+      "p50": 25.68,
+      "p95": 75.89
+     },
+     "rewrite": {
+      "n": 20,
+      "p50": 0.42,
+      "p95": 1.25
+     },
+     "total": {
+      "n": 20,
+      "p50": 30.7,
+      "p95": 77.39
+     }
+    },
+    "stages_ms_hit_trace": {
+     "total": {
+      "n": 32,
+      "p50": 0.0,
+      "p95": 3.0
+     }
+    },
+    "stages_ms_miss": {
+     "generate": {
+      "n": 84,
+      "p50": 0.55,
+      "p95": 2.68
+     },
+     "guard": {
+      "n": 116,
+      "p50": 0.07,
+      "p95": 0.29
+     },
+     "retrieve": {
+      "n": 116,
+      "p50": 17.73,
+      "p95": 74.02
+     },
+     "total": {
+      "n": 116,
+      "p50": 19.36,
+      "p95": 76.33
+     }
+    },
+    "tokens_per_request_fake_tier": {
+     "in": {
+      "n": 116,
+      "p50": 0.0,
+      "p95": 0.0
+     },
+     "out": {
+      "n": 116,
+      "p50": 0.0,
+      "p95": 0.0
+     },
+     "usd_total": 0.0
+    }
+   },
+   "verdicts": [
+    [
+     "Chat miss p95, excl. real generation",
+     "< 1500 ms",
+     "163.6 ms",
+     "PASS"
+    ],
+    [
+     "Cache hit p95",
+     "< 100 ms",
+     "101.9 ms",
+     "FAIL"
+    ],
+    [
+     "Retrieval SQL p95",
+     "< 150 ms",
+     "49.3 ms",
+     "PASS"
+    ],
+    [
+     "Per-model latency reported",
+     "reported",
+     "pending: T-022 measurements",
+     "PENDING"
+    ],
+    [
+     "p95 end-to-end with a real model, <= 8 s",
+     "<= 8000 ms",
+     "pending: T-022 measurements",
+     "PENDING"
+    ],
+    [
+     "Cost per request <= $0.03",
+     "<= $0.03",
+     "$0 API (local models)",
+     "PASS"
+    ],
+    [
+     "Ingestion >= 30 docs/min",
+     ">= 30 docs/min",
+     "not measured by this run",
+     "NOT MEASURED"
+    ]
+   ]
+  },
+  {
+   "chain_probes": {
+    "injected_failures": {
+     "fallback_rate": 0.786,
+     "latency_ms": {
+      "n": 58,
+      "p50": 23.77,
+      "p95": 84.48
+     },
+     "prompt_words_in": {
+      "n": 9,
+      "p50": 218.0,
+      "p95": 240.0
+     },
+     "reached_generation": 42,
+     "requests": 58,
+     "served": {
+      "fake-extractive": 33,
+      "mock-primary": 9,
+      "none": 16
+     }
+    },
+    "note": "prompt_in is the word count of the messages the real prompt template builds (mock provider counts words), not tokenizer tokens. injected_failures fails the primary for every request whose prompt hashes to 0 mod 5; after two failures the circuit breaker opens and later requests skip the primary, so the fallback rate is far above 1 in 5. It measures the fallback and breaker path, not a real failure rate. Requests that abstain at retrieval never reach a model and are excluded.",
+    "prompt_probe": {
+     "fallback_rate": 0.0,
+     "latency_ms": {
+      "n": 58,
+      "p50": 19.17,
+      "p95": 35.14
+     },
+     "prompt_words_in": {
+      "n": 42,
+      "p50": 218.0,
+      "p95": 240.0
+     },
+     "reached_generation": 42,
+     "requests": 58,
+     "served": {
+      "mock-primary": 42,
+      "none": 16
+     }
+    }
+   },
+   "header": {
+    "corpus": "3080 child chunks, 3080 parents (80 synthetic golden chunks plus 3000-row filler, 384d random vectors)",
+    "date_utc": "2026-11-29 23:13",
+    "db_pool": "on (AsyncConnectionPool min 2, max 10)",
+    "docker_memory_gib": 7.7,
+    "load_average_at_end": [
+     11.9,
+     14.1,
+     13.1
+    ],
+    "load_average_at_start": [
+     14.5,
+     15.1,
+     13.4
+    ],
+    "machine": "Apple M2 Pro, 10 cpus, arm64",
+    "os": "Darwin 25.0.0",
+    "postgres": "docker pgvector/pgvector:0.8.0-pg16, local, shared with the host",
+    "python": "3.12.7",
+    "sizes": {
+     "chunks": 3080,
+     "chunks_table_bytes": 13680640,
+     "hnsw_bytes": 6299648,
+     "parents": 3080
+    }
+   },
+   "http": {
+    "e2e_ms": {
+     "follow": {
+      "n": 40,
+      "p50": 51.28,
+      "p95": 125.69
+     },
+     "hit": {
+      "n": 116,
+      "p50": 46.81,
+      "p95": 153.17
+     },
+     "miss": {
+      "n": 116,
+      "p50": 48.58,
+      "p95": 116.16
+     }
+    },
+    "load_smoke": {
+     "cache_mix": {
+      "hit": 16,
+      "miss": 84
+     },
+     "concurrency": 20,
+     "latency_ms": {
+      "n": 100,
+      "p50": 397.62,
+      "p95": 1986.31
+     },
+     "requests": 100,
+     "rps": 23.7,
+     "status_codes": {
+      "200": 100
+     },
+     "wall_s": 4.22
+    },
+    "miss_cache_statuses": {
+     "miss": 116
+    },
+    "outcomes_miss": {
+     "abstained": 40,
+     "answered": 76
+    },
+    "questions": 29,
+    "retrieval_legs_ms": {
+     "embed": {
+      "n": 200,
+      "p50": 0.06,
+      "p95": 0.22
+     },
+     "rerank": {
+      "n": 200,
+      "p50": 0.08,
+      "p95": 0.28
+     },
+     "sql": {
+      "n": 200,
+      "p50": 19.0,
+      "p95": 73.97
+     }
+    },
+    "rounds": 4,
+    "rows_in_traces": 372,
+    "served_model_miss": {
+     "fake-extractive": 84,
+     "none": 32
+    },
+    "stages_ms_followup": {
+     "generate": {
+      "n": 20,
+      "p50": 0.14,
+      "p95": 0.38
+     },
+     "guard": {
+      "n": 20,
+      "p50": 0.06,
+      "p95": 0.16
+     },
+     "retrieve": {
+      "n": 20,
+      "p50": 21.81,
+      "p95": 54.98
+     },
+     "rewrite": {
+      "n": 20,
+      "p50": 0.31,
+      "p95": 1.11
+     },
+     "total": {
+      "n": 20,
+      "p50": 22.66,
+      "p95": 56.83
+     }
+    },
+    "stages_ms_hit_trace": {
+     "total": {
+      "n": 32,
+      "p50": 0.0,
+      "p95": 3.0
+     }
+    },
+    "stages_ms_miss": {
+     "generate": {
+      "n": 84,
+      "p50": 0.65,
+      "p95": 2.11
+     },
+     "guard": {
+      "n": 116,
+      "p50": 0.08,
+      "p95": 0.21
+     },
+     "retrieve": {
+      "n": 116,
+      "p50": 19.13,
+      "p95": 47.8
+     },
+     "total": {
+      "n": 116,
+      "p50": 20.33,
+      "p95": 49.38
+     }
+    },
+    "tokens_per_request_fake_tier": {
+     "in": {
+      "n": 116,
+      "p50": 0.0,
+      "p95": 0.0
+     },
+     "out": {
+      "n": 116,
+      "p50": 0.0,
+      "p95": 0.0
+     },
+     "usd_total": 0.0
+    }
+   },
+   "verdicts": [
+    [
+     "Chat miss p95, excl. real generation",
+     "< 1500 ms",
+     "116.2 ms",
+     "PASS"
+    ],
+    [
+     "Cache hit p95",
+     "< 100 ms",
+     "153.2 ms",
+     "FAIL"
+    ],
+    [
+     "Retrieval SQL p95",
+     "< 150 ms",
+     "74.0 ms",
+     "PASS"
+    ],
+    [
+     "Per-model latency reported",
+     "reported",
+     "pending: T-022 measurements",
+     "PENDING"
+    ],
+    [
+     "p95 end-to-end with a real model, <= 8 s",
+     "<= 8000 ms",
+     "pending: T-022 measurements",
+     "PENDING"
+    ],
+    [
+     "Cost per request <= $0.03",
+     "<= $0.03",
+     "$0 API (local models)",
+     "PASS"
+    ],
+    [
+     "Ingestion >= 30 docs/min",
+     ">= 30 docs/min",
+     "not measured by this run",
+     "NOT MEASURED"
+    ]
+   ]
+  }
+ ]
+}

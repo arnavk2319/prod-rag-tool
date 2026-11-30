@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-CORE = {"api", "worker", "postgres", "redis", "mlflow"}
+CORE = {"dbadmin", "api", "worker", "postgres", "redis", "mlflow"}
 LLM = {"ollama", "ollama-pull"}
 OBS = {"prometheus", "grafana"}
 ONE_SHOT = {"ollama-pull"}
@@ -199,10 +199,6 @@ def test_database_url_uses_rag_svc(full: dict[str, Any]) -> None:
     assert "postgres:" not in url.split("@")[0]
 
 
-@pytest.mark.xfail(
-    reason="known gap (T-004 Findings): config/models.yaml not created yet; ollama-pull exits 1",
-    strict=True,
-)
 def test_models_file_exists() -> None:
     """compose mounts ./config and sets MODELS_FILE; ollama-pull reads it."""
     assert (ROOT / "config" / "models.yaml").is_file()

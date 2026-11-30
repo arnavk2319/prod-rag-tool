@@ -2,8 +2,10 @@
 
 Rule: keep the best-scoring child per parent, order parents by (-best score, parent_id), keep at
 most `top_n`, then trim to `token_budget` tokens. The result is deterministic: ties break on
-parent id, then child id. A parent must match its child on tenant, index version, document id
-and ACL labels, else the child is dropped.
+parent id, then child id. A parent must match its child on tenant, index version and document
+id, and both the child's and the parent's labels must be non-empty subsets of the user's
+labels (fail closed: no user labels, nothing is returned), else the child is dropped.
+Labels may differ between child and parent; the SQL layer already filters, this is a second line.
 Duplicate hits of one child id are merged (best score kept).
 Budget flow: parents are taken in rank order; a parent larger than the remaining budget is cut to
 it (`truncated=True`, children outside the visible prefix dropped) and uses all of what is left,
@@ -22,6 +24,7 @@ def collapse_to_parents(
     hits: Sequence[ScoredChunk],
     parents: Mapping[str, ParentChunk],
     *,
+    user_labels: frozenset[str],
     top_n: int,
     token_budget: int,
 ) -> list[RetrievedPassage]:
@@ -30,12 +33,15 @@ def collapse_to_parents(
         parent = parents.get(h.chunk.parent_id)
         if parent is None or parent.tenant_id != h.chunk.tenant_id:
             continue  # orphan or cross-tenant link: dropped
-        if (
-            parent.index_version != h.chunk.index_version
-            or parent.doc_id != h.chunk.doc_id
-            or parent.acl_labels != h.chunk.acl_labels
+        if parent.index_version != h.chunk.index_version or parent.doc_id != h.chunk.doc_id:
+            continue  # defence in depth: other document or index version
+        if not (
+            h.chunk.acl_labels
+            and parent.acl_labels
+            and h.chunk.acl_labels <= user_labels
+            and parent.acl_labels <= user_labels
         ):
-            continue  # defence in depth: other document or different ACL labels
+            continue  # fail closed: empty labels or a label the user does not hold
         by_parent.setdefault(parent.parent_id, []).append(h)
     ranked = sorted(
         by_parent.items(),

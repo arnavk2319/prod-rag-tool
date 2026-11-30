@@ -12,6 +12,7 @@ dependencies = [
     "httpx==0.29.0",
     "mlflow==3.18.0",
     "prometheus-client==0.26.0",
+    "psycopg-pool==3.3.3",
     "psycopg[binary]==3.3.9",
     "pydantic==2.14.4",
     "pydantic-settings==2.16.3",
@@ -23,6 +24,10 @@ dependencies = [
     "structlog==26.1.0",
     "uvicorn==0.54.0",
 ]
+
+[project.scripts]
+rag-audit = "rag_platform.cli.audit:main"
+rag-registry = "rag_platform.cli.registry:main"
 
 [build-system]
 requires = ["hatchling"]
@@ -53,6 +58,8 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 markers = [
     "integration: needs Postgres with pgvector (TEST_DATABASE_URL)",
+    "redteam: adversarial suite (tests/redteam); no network, no paid API",
+    "chaos: fault-injection tests (docs/failure-matrix.md); in-process, no network",
     "model: needs fastembed models already in the local cache (skips when absent, never downloads)",
 ]
 pythonpath = ["src"]

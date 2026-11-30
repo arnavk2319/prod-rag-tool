@@ -16,12 +16,13 @@ from typing import Any
 
 import structlog
 
-from rag_platform.domain.ports import Embedder, ScoredChunk
+from rag_platform.domain.ports import QueryEmbedder, Reranker, ScoredChunk
 from rag_platform.settings import Settings
 
 HASH_DIM = 384
 FASTEMBED_EMBED_MODEL = "BAAI/bge-small-en-v1.5"
 FASTEMBED_RERANK_MODEL = "Xenova/ms-marco-MiniLM-L-6-v2"
+BGE_QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
 _WORD = re.compile(r"\w+")
 _TOKEN = re.compile(r"\w+|[^\w\s]")
 _log = structlog.get_logger(__name__)
@@ -73,6 +74,10 @@ class HashEmbedder:
 
     async def embed(self, texts: Sequence[str]) -> list[tuple[float, ...]]:
         return [self._one(t) for t in texts]
+
+    async def embed_query(self, text: str) -> tuple[float, ...]:
+        """The hash embedder is symmetric: no instruction prefix."""
+        return (await self.embed([text]))[0]
 
 
 def _cache_dir() -> str | None:
@@ -126,6 +131,10 @@ class FastembedEmbedder:
         warn_if_truncation_risk("FastembedEmbedder", texts)
         return await asyncio.to_thread(self._embed_sync, list(texts))
 
+    async def embed_query(self, text: str) -> tuple[float, ...]:
+        """Queries (not passages) carry the bge instruction prefix."""
+        return (await self.embed([BGE_QUERY_PREFIX + text]))[0]
+
 
 class FastembedReranker:
     """Cross-encoder reranker (Xenova/ms-marco-MiniLM-L-6-v2) via fastembed; lazy load."""
@@ -155,7 +164,27 @@ class FastembedReranker:
         return sorted(scored, key=lambda c: (-c.score, c.chunk.chunk_id))
 
 
-def build_embedder(settings: Settings) -> Embedder:
+def build_embedder(settings: Settings) -> QueryEmbedder:
     if settings.embedding_backend == "fastembed":
         return FastembedEmbedder()
     return HashEmbedder()
+
+
+class LexicalReranker:
+    """Offline reranker for the hash-embedder setup: score = share of query words in the chunk
+    (0..1), so RERANK_MIN_SCORE has a meaning without a model download."""
+
+    async def rerank(self, query: str, candidates: Sequence[ScoredChunk]) -> list[ScoredChunk]:
+        words = {w for w in _WORD.findall(query.lower()) if len(w) > 2}
+        scored = []
+        for c in candidates:
+            have = set(_WORD.findall(c.chunk.text.lower()))
+            score = len(words & have) / len(words) if words else 0.0
+            scored.append(replace(c, score=score))
+        return sorted(scored, key=lambda c: (-c.score, c.chunk.chunk_id))
+
+
+def build_reranker(settings: Settings) -> Reranker:
+    if settings.embedding_backend == "fastembed":
+        return FastembedReranker()
+    return LexicalReranker()

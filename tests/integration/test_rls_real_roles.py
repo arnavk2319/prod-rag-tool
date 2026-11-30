@@ -119,7 +119,10 @@ def test_crud_matrix_real_login(real: str, table: str) -> None:
 def test_update_cannot_move_a_row_to_another_tenant(real: str, table: str) -> None:
     seed(real)
     q = sql.SQL("UPDATE {} SET tenant_id = %s WHERE tenant_id = %s").format(sql.Identifier(table))
-    with pytest.raises(psycopg.errors.InsufficientPrivilege, match="row-level security"):
+    # chat_sessions: since migration 0007 the app role has UPDATE on (title) only, so moving a row
+    # is refused by the column privilege before RLS WITH CHECK is reached; either way it is denied
+    why = "permission denied" if table == "chat_sessions" else "row-level security"
+    with pytest.raises(psycopg.errors.InsufficientPrivilege, match=why):
         with login(real, "t047_svc", A) as c:
             c.execute(q, (B, A))
     with login(real, "t047_owner") as c:

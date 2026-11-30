@@ -158,7 +158,25 @@ def test_ollama_pull_no_tags(tmp_path: Path) -> None:
         capture_output=True,
         text=True,
     )
-    assert r.returncode != 0 and "no ollama_tag" in r.stderr
+    assert r.returncode != 0 and "no model_id" in r.stderr
+
+
+def test_ollama_pull_reads_model_id_and_skips_mock(tmp_path: Path) -> None:
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    fake = bindir / "ollama"
+    fake.write_text('#!/bin/sh\necho "pulled $2"\n')
+    fake.chmod(0o755)
+    f = tmp_path / "m.yaml"
+    f.write_text('{"models": [{"model_id": "a:1-q4"}, {"model_id": "mock"}, {"model_id": "b:2"}]}')
+    r = subprocess.run(
+        ["sh", str(ROOT / "scripts/ollama-pull.sh")],
+        env={"PATH": f"{bindir}:{os.environ['PATH']}", "MODELS_FILE": str(f)},
+        capture_output=True,
+        text=True,
+    )
+    assert r.returncode == 0
+    assert "pulled a:1-q4" in r.stdout and "pulled b:2" in r.stdout and "mock" not in r.stdout
 
 
 def test_urls_reads_env_file(tmp_path: Path) -> None:

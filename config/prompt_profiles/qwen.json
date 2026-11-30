@@ -1,0 +1,5 @@
+{
+ "name": "qwen",
+ "system_style": "system_role",
+ "stop": ["<|im_end|>"]
+}

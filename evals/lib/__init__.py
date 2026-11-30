@@ -11,14 +11,43 @@ HASHED_PATHS = (
     "src",
     "prompts",
     "config",
+    "evals/APPROVED",
     "evals/golden",
     "evals/thresholds.json",
+    "evals/golden_proposed",
+    "evals/thresholds.proposed.json",
+    "evals/tuning",
+    "evals/fixtures",
     "data",
     # harness itself: editing the suite or the harness makes latest.json stale
     "evals/suites",
     "evals/lib",
     "evals/*.py",
 )
+
+
+def is_approved(root: Path = REPO_ROOT) -> bool:
+    """Promoted tree: `evals/APPROVED` and `evals/golden/smoke.yaml` both exist."""
+    return (root / "evals" / "APPROVED").is_file() and (
+        root / "evals" / "golden" / "smoke.yaml"
+    ).is_file()
+
+
+def golden_dir(root: Path = REPO_ROOT) -> Path:
+    """Active golden directory: `evals/golden` once approved, else `evals/golden_proposed`."""
+    return root / "evals" / ("golden" if is_approved(root) else "golden_proposed")
+
+
+def thresholds_path(root: Path = REPO_ROOT) -> Path:
+    """Thresholds for the retrieval/ingest/index section (approved table or the proposed one)."""
+    return root / "evals" / ("thresholds.json" if is_approved(root) else "thresholds.proposed.json")
+
+
+def section_key(root: Path = REPO_ROOT) -> str:
+    """Report key of that section: `approved` once promoted, else `proposed`."""
+    return "approved" if is_approved(root) else "proposed"
+
+
 _IGNORED_DIRS = {"__pycache__"}
 _IGNORED_FILES = {".gitkeep", ".DS_Store"}
 

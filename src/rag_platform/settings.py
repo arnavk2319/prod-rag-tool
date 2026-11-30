@@ -32,11 +32,17 @@ class Settings(BaseSettings):
     cache_ttl_s: int = Field(default=300, ge=0)
     rate_limit_user_rpm: int = Field(default=30, ge=1)
     rate_limit_tenant_rpm: int = Field(default=300, ge=1)
+    login_max_failures_user: int = Field(default=5, ge=1)
+    login_max_failures_ip: int = Field(default=20, ge=1)
+    login_failure_window_s: int = Field(default=300, ge=1)
+    login_lockout_s: int = Field(default=300, ge=1)
     context_token_budget: int = Field(default=4000, ge=1)
     rerank_min_score: float = 0.0
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     public_base_url: str = "http://localhost:8000"
     allowed_origins: str = "http://localhost:5173"
+    # None = public outside prod, admin/auditor token only in prod; true/false forces it.
+    metrics_enabled_public: bool | None = None
 
     @model_validator(mode="after")
     def _refuse_dev_secrets_in_prod(self) -> "Settings":
@@ -53,6 +59,8 @@ class Settings(BaseSettings):
             password = urlsplit(getattr(self, name)).password
             if password is not None and password.lower() in _DEV_PASSWORDS:
                 raise ValueError(f"{name} embeds a dev placeholder password when app_env=prod")
+        if self.provider == "fake":
+            raise ValueError("provider must not be 'fake' when app_env=prod")
         return self
 
 

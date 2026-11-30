@@ -8,9 +8,7 @@ metric payload) counts as not passed.
 import math
 from typing import Any, LiteralString
 
-import psycopg
-from psycopg import sql
-from psycopg.rows import dict_row
+from rag_platform.adapters._pg import tx
 
 _SELECT: LiteralString = "SELECT passed, metrics FROM gate_runs WHERE gate_run_id = %s"
 
@@ -34,12 +32,7 @@ class SqlEvalRuns:
         self._role = role
 
     async def passed(self, eval_run_id: str) -> bool:
-        async with await psycopg.AsyncConnection.connect(self._dsn, row_factory=dict_row) as conn:
-            if self._role:
-                # The role is a constructor argument composed with psycopg sql.Identifier (quoted
-                # as an identifier), never request input.
-                # nosemgrep
-                await conn.execute(sql.SQL("SET ROLE {}").format(sql.Identifier(self._role)))
+        async with tx(self._dsn, role=self._role) as conn:  # role is SET LOCAL (ADR-0011)
             cur = await conn.execute(_SELECT, (eval_run_id,))
             row = await cur.fetchone()
         return bool(row and row["passed"] is True and metrics_clean(row["metrics"]))
