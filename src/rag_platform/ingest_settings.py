@@ -29,6 +29,11 @@ class IngestSettings(BaseSettings):
     admin_handler_timeout_s: float = Field(default=25.0, gt=0, le=120)
     admin_statement_timeout_ms: int = Field(default=15_000, ge=1000, le=120_000)
     admin_lock_timeout_ms: int = Field(default=5_000, ge=100, le=60_000)
+    # MLflow registry mirror (ADR-0006): per-call timeout, bounded attempts, and how often the
+    # worker retries versions still unsynced (0 turns the periodic retry off).
+    mlflow_timeout_s: float = Field(default=5.0, gt=0, le=120)
+    mlflow_attempts: int = Field(default=2, ge=1, le=5)
+    mlflow_resync_interval_s: float = Field(default=60.0, ge=0, le=86_400)
 
 
 @lru_cache
