@@ -37,7 +37,13 @@ port_in_use() {
 check_port() {
     local var=$1 def=$2
     local port="${!var:-$def}"
-    if port_in_use "$port"; then bad "port $port (env $var) is already in use; free it or set $var"; fi
+    if port_in_use "$port"; then
+        bad "port $port (env $var) is already in use; free it or set $var"
+        case "$port" in
+            5000) echo "  hint: on macOS port 5000 is the AirPlay Receiver; turn it off or export MLFLOW_PORT=5001 (keep it exported for make up, seed and demo)" >&2 ;;
+            11434) echo "  hint: 11434 is usually a host Ollama; stop it or export OLLAMA_PORT=11435 (keep it exported for later make targets)" >&2 ;;
+        esac
+    fi
 }
 check_port API_PORT 8000
 check_port GRAFANA_PORT 3000

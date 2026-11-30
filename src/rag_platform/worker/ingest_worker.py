@@ -46,7 +46,9 @@ class IngestWorker:
             try:
                 await self.run_once()
                 backoff = 1.0
-            except Exception:  # noqa: BLE001 - infra error: message stays pending, retry later
-                _log.warning("ingest_worker_error", consumer=self._consumer)
+            except Exception as e:  # noqa: BLE001 - infra error: message stays pending, retry later
+                _log.warning(
+                    "ingest_worker_error", consumer=self._consumer, error_type=type(e).__name__
+                )
                 await asyncio.sleep(backoff)
                 backoff = min(backoff * 2, 30.0)

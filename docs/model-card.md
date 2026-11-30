@@ -80,8 +80,11 @@ Every row below has a named test in the linked documents.
   paraphrasing models ([threat-model.md](threat-model.md), RT-1).
 - Secret redaction in model output misses whitespace-split and character-spaced secrets (L-1, L-2 in the threat
   model). Injection detection at ingest is a finite pattern list.
-- `abstain_recall` and `false_abstain` on the gate split miss their targets. They are reported, not gated, until a
+- `abstain_recall` on the gate split misses its target (see `evals/results` for the current `false_abstain`). They are reported, not gated, until a
   real-model run exists ([evals/README.md](../evals/README.md)).
+- In fake-extractive mode with the hash embedder, off-topic and injection-style questions can receive a weakly related
+  extract instead of an abstain (the `abstain_recall` shortfall as a user sees it). No system prompt or other-tenant
+  text appeared in observed cases; the answer is still an unrelated extract, not a refusal.
 - The corpus and the golden set are small and synthetic. The eval harness proves the mechanism and catches
   regressions; it does not estimate quality on real documents.
 - Personal names are not redacted ([ingest-safety.md](ingest-safety.md)).
