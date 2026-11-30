@@ -35,3 +35,8 @@ Quality numbers (evals, perf) describe the deterministic offline pipeline only. 
 | Findings | [bugs.md](round-1/bugs.md) | 16 items, see the table (1 blocker) |
 
 Secrets are masked: the dev seed password and all tokens are omitted.
+
+## Later rounds
+
+- Round 2: [round-2/README.md](round-2/README.md)
+- Round 3: [round-3/README.md](round-3/README.md)
