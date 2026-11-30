@@ -205,6 +205,7 @@ class GenerationService:
         self._template = template or load_prompt("rag-answer")
         llms = [m for m in client.chain.enabled_models() if m.kind == "ollama"]
         self._profile = profile or load_profile(llms[0].name if llms else "default")
+        self._model_free = not llms  # no real model: the extractive answer is the design
         self._fake_enabled = any(m.kind == "fake-extractive" for m in client.chain.enabled_models())
 
     def _versions(
@@ -534,14 +535,17 @@ class GenerationService:
                 "abstained", "none", ABSTAIN_TEXT, [], self._versions(None, res, policy),
                 attempts, reason="chain_exhausted", cacheable=False,
             )  # fmt: skip
+        # a fallback after a failed model chain is degraded and never cached; with no model
+        # configured at all the extractive answer is deterministic and cached like any other
+        cacheable = mode == "generated" or (mode == "fallback" and self._model_free)
         vr = verify(payload, units)  # the only source of the final text
         if vr.status != "verified":
             return GenerationResponse(
                 "abstained", mode, ABSTAIN_TEXT, [], versions, attempts,
-                reason="model_abstained", cacheable=mode == "generated",
+                reason="model_abstained", cacheable=cacheable,
             )  # fmt: skip
         filtered = filter_output(vr.text, settings=self._guard)
         return GenerationResponse(
             "answered", mode, filtered.text, build_citations(vr.claims, units, res.sources),
-            versions, attempts, cacheable=mode == "generated", filtered=filtered.counts,
+            versions, attempts, cacheable=cacheable, filtered=filtered.counts,
         )  # fmt: skip

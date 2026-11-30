@@ -74,11 +74,28 @@ def _chat(row: dict[str, Any], title: str | None = None) -> Chat:
     "/chats",
     **spec("create_chat", Chat, summary="Create a chat", status=201, idempotent=True),
 )
-async def create_chat(body: ChatCreate, ctx: Ctx) -> Chat:
+async def create_chat(body: ChatCreate, request: Request, ctx: Ctx, limits: Limits) -> Chat:
     p = ctx.principal
-    row = await sql_access.create_session(ctx.conn, p.tenant_id, p.user_id)
-    await ctx.conn.commit()
-    return _chat(row, body.title)
+    title = clean_title(body.title) if body.title is not None else None
+    key = request.headers.get("Idempotency-Key") or None  # declared by spec()
+    fingerprint = limits.fingerprint("create_chat", title or "")
+    if key:
+        stored = await limits.idem_begin(p.tenant_id, p.user_id, key, fingerprint)
+        if stored is not None:  # a retry: the same chat, no second row
+            return Chat.model_validate(stored)
+    try:
+        row = await sql_access.create_session(ctx.conn, p.tenant_id, p.user_id, title)
+        await ctx.conn.commit()
+    except BaseException:
+        if key:
+            await limits.idem_abort(p.tenant_id, p.user_id, key)
+        raise
+    chat = _chat(row)
+    if key:
+        await limits.idem_done(
+            p.tenant_id, p.user_id, key, fingerprint, chat.model_dump(mode="json")
+        )
+    return chat
 
 
 @router.get("/chats", **spec("list_chats", ChatPage, summary="List chats"))
