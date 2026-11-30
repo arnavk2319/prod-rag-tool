@@ -10,6 +10,7 @@ from rag_platform.ingest_settings import get_ingest_settings
 from rag_platform.logging_setup import configure_logging
 from rag_platform.settings import get_settings
 from rag_platform.worker.ingest_worker import IngestWorker
+from rag_platform.worker.resync import resync_loop
 from rag_platform.worker.wiring import Ingest
 
 
@@ -20,13 +21,20 @@ async def _main() -> None:
     configure_logging(s.log_level)
     await open_pool(s.database_url)  # worker's app-role connections only; owner work is via dbadmin
     queue = RedisJobQueue.from_url(s.redis_url, stream=ing.ingest_stream, group=ing.ingest_group)
+    ingest = Ingest(s)
     worker = IngestWorker(
-        queue, Ingest(s).pipeline, consumer=socket.gethostname(),
+        queue, ingest.pipeline, consumer=socket.gethostname(),
         claim_idle_ms=ing.ingest_claim_idle_ms,
     )  # fmt: skip
+    stop = asyncio.Event()
+    resync = asyncio.create_task(
+        resync_loop(ingest.policies, ingest.mirror, stop, interval_s=ing.mlflow_resync_interval_s)
+    )
     try:
-        await worker.run(asyncio.Event())
+        await worker.run(stop)
     finally:
+        stop.set()
+        await resync
         await close_pools()
 
 

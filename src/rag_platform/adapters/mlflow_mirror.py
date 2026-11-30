@@ -13,6 +13,9 @@ MODEL_NAME = "rag-index-policy"
 TAG_REASON_MAX = 100
 SOURCE_SCHEME = "rag-index-policy"
 _create_lock = threading.Lock()  # one creator per process; other processes are handled by re-get
+_write_lock = threading.Lock()  # one registry writer per process (also covers a timed-out thread)
+RETRY_BASE_S = 0.5  # backoff before attempt n+1 is RETRY_BASE_S * 2**n, capped at RETRY_MAX_S
+RETRY_MAX_S = 8.0
 
 
 def tags_for(p: PipelinePolicy) -> dict[str, str]:
@@ -56,10 +59,25 @@ def _get_or_create_model(c: Any) -> None:
             c.get_registered_model(MODEL_NAME)
 
 
+def _set_alias_idempotent(c: Any, alias: str, version: str) -> None:
+    """Point `alias` at `version`. A concurrent first write can lose on the alias primary key
+    (a duplicate-key error server side); that is fine when the alias already holds our version."""
+    try:
+        c.set_registered_model_alias(MODEL_NAME, alias, version)
+        return
+    except Exception as e:  # noqa: BLE001 - verify below before giving up
+        log.info("mlflow alias set conflicted: %s", type(e).__name__)
+    with contextlib.suppress(Exception):
+        if str(c.get_model_version_by_alias(MODEL_NAME, alias).version) == version:
+            return  # the other writer set the same target
+    c.set_registered_model_alias(MODEL_NAME, alias, version)  # a real failure raises here
+
+
 class MlflowRegistryMirror:
-    def __init__(self, tracking_uri: str, timeout_s: float = 5.0) -> None:
+    def __init__(self, tracking_uri: str, timeout_s: float = 5.0, attempts: int = 2) -> None:
         self._uri = tracking_uri
         self._timeout = timeout_s
+        self._attempts = max(1, attempts)
 
     def _client(self) -> Any:
         import mlflow  # lazy: a missing or broken install must not break ingest
@@ -69,7 +87,26 @@ class MlflowRegistryMirror:
         return MlflowClient(tracking_uri=self._uri)
 
     async def _run(self, fn: Any) -> Any:
-        return await asyncio.wait_for(asyncio.to_thread(fn), timeout=self._timeout)
+        """Run a blocking registry call with a timeout; retry with backoff, then raise the last.
+
+        Every call is idempotent (get-or-create, reuse by source, alias set), so a retry after a
+        timeout cannot duplicate a version. Only the exception class is ever logged: its text may
+        carry the server URL.
+        """
+
+        def serialised() -> Any:
+            with _write_lock:  # a timed-out earlier attempt finishes before this one looks
+                return fn()
+
+        for n in range(self._attempts):
+            try:
+                return await asyncio.wait_for(asyncio.to_thread(serialised), timeout=self._timeout)
+            except Exception as e:
+                if n == self._attempts - 1:
+                    raise
+                log.info("mlflow call retry %d: %s", n + 1, type(e).__name__)
+                await asyncio.sleep(min(RETRY_BASE_S * 2**n, RETRY_MAX_S))
+        raise AssertionError("unreachable")  # pragma: no cover
 
     async def register_candidate(self, policy: PipelinePolicy) -> str | None:
         def work() -> str:
@@ -83,7 +120,7 @@ class MlflowRegistryMirror:
                 version = str(
                     c.create_model_version(MODEL_NAME, source=source, tags=tags_for(policy)).version
                 )
-            c.set_registered_model_alias(MODEL_NAME, "candidate", version)
+            _set_alias_idempotent(c, "candidate", version)
             return version
 
         try:
@@ -100,7 +137,7 @@ class MlflowRegistryMirror:
             if version is None:
                 c.delete_registered_model_alias(MODEL_NAME, alias)
             else:
-                c.set_registered_model_alias(MODEL_NAME, alias, version)
+                _set_alias_idempotent(c, alias, version)
 
         try:
             await self._run(work)

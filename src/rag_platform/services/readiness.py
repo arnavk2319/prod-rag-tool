@@ -50,14 +50,20 @@ class Readiness:
         return c[1] if c and self._clock() - c[0] < self._ttl else None
 
     async def _one(self, name: str, check: Check) -> str:
-        try:
-            await asyncio.wait_for(check(), self._timeout)
-        except Exception as e:  # noqa: BLE001 - any failure is just "fail"; the class is logged
-            log.warning("readiness_check_failed", dependency=name, error=type(e).__name__)
-            READINESS_CHECKS.labels(name, "fail").inc()
-            return "fail"
-        READINESS_CHECKS.labels(name, "ok").inc()
-        return "ok"
+        # One immediate retry: the first probe after a start (cold connection or client, loaded
+        # host) can miss the timeout once; a genuinely down dependency fails both attempts.
+        err = ""
+        for _ in range(2):
+            try:
+                await asyncio.wait_for(check(), self._timeout)
+            except Exception as e:  # noqa: BLE001 - any failure is just "fail"; class is logged
+                err = type(e).__name__
+                continue
+            READINESS_CHECKS.labels(name, "ok").inc()
+            return "ok"
+        log.warning("readiness_check_failed", dependency=name, error=err)
+        READINESS_CHECKS.labels(name, "fail").inc()
+        return "fail"
 
     async def check(self) -> ReadinessResult:
         if (hit := self._fresh()) is not None:
