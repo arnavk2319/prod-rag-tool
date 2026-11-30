@@ -28,6 +28,7 @@ REAL_OPS = {
     "get_flag", "put_flag", "list_audit", "verify_audit", "get_system_health",
     "create_message", "list_traces", "get_chunk", "get_config",
     "get_registry_pointers", "put_registry_pointers", "delete_chat", "delete_document",
+    "stage_index_version", "list_quarantine", "release_quarantine", "delete_quarantine",
 }  # fmt: skip
 STUB_OPS = [
     (m, p, o)
@@ -256,16 +257,22 @@ def test_stub_returns_501_with_envelope(method: str, path: str) -> None:
         assert body["error"]["request_id"] == resp.headers["X-Request-ID"]
 
 
-def test_colon_path_stubs_are_routed() -> None:
-    colon = [(m, p) for m, p, _ in STUB_OPS if ":" in p]
+def test_colon_paths_are_routed() -> None:
+    # no colon route is a stub any more: an anonymous call must reach the auth guard (401),
+    # not fall through to 404/405, which would mean the `{id}:verb` path is not routed
+    colon = [(m, p) for m, p, _ in OPS if ":" in p]
     assert colon, "expected audit:verify style path"
+    anon = TestClient(create_app(), raise_server_exceptions=False)
     for m, p in colon:
-        assert _client().request(m.upper(), p).status_code == 501
+        assert anon.request(m.upper(), _fill(p)).status_code == 401, p
 
 
-def test_stub_echoes_valid_request_id() -> None:
-    resp = _client().get("/v1/admin/quarantine", headers={"X-Request-ID": "req-12345678"})
-    assert resp.status_code == 501
+def test_error_response_echoes_valid_request_id() -> None:
+    # no stub GET route is left: an unauthenticated call still goes through the envelope handler
+    resp = TestClient(create_app(), raise_server_exceptions=False).get(
+        "/v1/admin/quarantine", headers={"X-Request-ID": "req-12345678"}
+    )
+    assert resp.status_code == 401
     assert resp.headers["X-Request-ID"] == "req-12345678"
     assert resp.json()["error"]["request_id"] == "req-12345678"
 

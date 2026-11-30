@@ -199,6 +199,14 @@ class IngestPipeline:
         await self._stage(version, f"reindex {version}", [])
         return version
 
+    async def stage_version(self, version: str, reason: str) -> None:
+        """Stage `version` from the live base with no new documents (admin stage route).
+
+        Idempotent: a version already indexed returns untouched; a half-built one resumes.
+        Raises VersionRejected when the verify gate fails or the version was rejected earlier.
+        """
+        await self._stage(version, reason, [])
+
     # ---- job ----------------------------------------------------------------------------
 
     async def _run(self, job: IngestJob) -> tuple[str, str | None]:

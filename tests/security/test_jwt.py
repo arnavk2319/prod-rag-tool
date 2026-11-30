@@ -16,7 +16,7 @@ from rag_platform.auth.tokens import AUDIENCE, ISSUER, Principal, decode_token, 
 from rag_platform.domain.errors import Unauthenticated
 from rag_platform.settings import get_settings
 
-PATH = "/v1/admin/quarantine"  # admin-only stub: auth runs before any DB or handler code
+PATH = "/v1/admin/quarantine"  # admin-only route: auth runs before any DB or handler code
 KEY = get_settings().jwt_signing_key
 
 
@@ -88,7 +88,10 @@ def test_missing_or_malformed_header_is_401(hdr: str | None) -> None:
 
 
 def test_valid_token_passes_auth() -> None:
-    assert _client().get(PATH, headers=bearer("admin")).status_code == 501  # stub body
+    # past auth the route needs a database (blocked here): anything but 401/403 means auth passed
+    r = _client().get(PATH, headers=bearer("admin"))
+    assert r.status_code not in (401, 403)
+    assert r.json()["error"]["code"] not in ("unauthenticated", "forbidden")  # not an auth error
 
 
 def test_token_claims_and_ttl() -> None:

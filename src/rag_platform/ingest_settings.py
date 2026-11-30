@@ -22,6 +22,9 @@ class IngestSettings(BaseSettings):
     # privileged-ops channel (ADR-0010): shared HMAC key and the API's bounded wait
     admin_job_hmac_key: str = ""
     admin_rpc_timeout_s: float = Field(default=20.0, gt=0, le=25)
+    # admin stage route: upper bound for the whole stage (declare, partition, copy, verify, and
+    # a re-embed when the embedder or chunker changed). A resumed call continues where it stopped.
+    admin_stage_timeout_s: float = Field(default=120.0, gt=0, le=600)
     # dbadmin bounds: a hung handler must not block the single consumer (ADR-0010)
     admin_handler_timeout_s: float = Field(default=25.0, gt=0, le=120)
     admin_statement_timeout_ms: int = Field(default=15_000, ge=1000, le=120_000)

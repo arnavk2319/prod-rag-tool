@@ -21,7 +21,9 @@ _REQUEUE = (
 )
 _QUARANTINE = (
     "INSERT INTO quarantine_items (item_id, tenant_id, job_id, raw_sha256, reason, pii_class) "
-    "VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (item_id) DO NOTHING"
+    "VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (item_id) DO UPDATE SET status = 'pending', "
+    "reason = EXCLUDED.reason, pii_class = EXCLUDED.pii_class, resolved_at = NULL "
+    "WHERE quarantine_items.status = 'released'"  # a released item that fails again is pending
 )
 
 
