@@ -122,6 +122,11 @@ so the UI client and fixtures are unchanged. No new table or column.
 - `GET /config` is public: environment name, package version, provider mode, enabled model names,
   the honesty text and service links (`PUBLIC_BASE_URL` plus `API_PORT`, `MLFLOW_PORT`,
   `PROMETHEUS_PORT`, `GRAFANA_PORT`). No key, DSN or model URL.
+  With `APP_ENV=prod` a caller without a valid token gets only `env`, `version` and
+  `honesty_text`; `provider_mode` is `""` and `enabled_chain` and `service_links` are empty. With
+  a valid token, or outside prod, the response is full.
+- With `APP_ENV=prod`, `/docs`, `/redoc` and `/openapi.json` are not served (404). `GET /metrics`
+  is 404 in prod unless the caller holds an admin or auditor token or `METRICS_ENABLED_PUBLIC=true`.
 - `GET /documents/{id}/chunks/{chunk_id}`: one statement filters by tenant, the live index version,
   the chunk's ACL and the ACL of the document's latest version; a hidden, other-tenant, wrong-
   document or missing chunk is 404.

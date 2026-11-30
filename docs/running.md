@@ -50,6 +50,17 @@ Set `DB_POOL_ENABLED=false` to go back to one direct connection per call. Budget
 `DB_POOL_MAX_SIZE x (API processes + workers)` must stay under Postgres `max_connections` minus the
 owner, MLflow and migration connections. A pool timeout is a 503 `dependency_unavailable` with `Retry-After`.
 
+## Prod exposure
+
+With `APP_ENV=prod` the interactive docs and the OpenAPI schema are off, anonymous `/v1/config`
+returns only env, version and the honesty text, and `/metrics` answers 404 unless the request
+carries an admin or auditor bearer token. Prometheus must therefore send such a token, or set
+`METRICS_ENABLED_PUBLIC=true` and block `/metrics` at the ingress instead.
+
+| Variable | Default | Meaning |
+| -------- | ------- | ------- |
+| `METRICS_ENABLED_PUBLIC` | unset (open outside prod, token-only in prod) | `true` serves `/metrics` to anyone, `false` requires an admin or auditor token everywhere |
+
 ## Request body cap
 
 The API refuses request bodies over the base64 size of `MAX_UPLOAD_BYTES` plus 64 KiB with 413, by declared `Content-Length` and by counting streamed bytes. Put a reverse proxy in front with the same or a lower body cap and read/idle timeouts: the API cap does not stop a slow-drip sender below the limit.

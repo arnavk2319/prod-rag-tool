@@ -14,7 +14,12 @@ from rag_platform.api.schemas import (
     Me,
     ServiceLink,
 )
-from rag_platform.api.security import TenantContext, get_user_store, tenant_session
+from rag_platform.api.security import (
+    TenantContext,
+    get_optional_principal,
+    get_user_store,
+    tenant_session,
+)
 from rag_platform.auth.passwords import verify_password
 from rag_platform.auth.tokens import TTL_SECONDS, Principal, issue_token
 from rag_platform.domain.errors import Unauthenticated
@@ -43,10 +48,22 @@ def app_version() -> str:
     "/config",
     **spec("get_config", ConfigResponse, summary="Non-sensitive runtime config", auth=False),
 )
-async def get_config() -> ConfigResponse:
+async def get_config(
+    caller: Annotated[Principal | None, Depends(get_optional_principal)],
+) -> ConfigResponse:
     # Public and non-sensitive: names, versions, links and text only; never a key, a DSN, a model
     # URL or a password.
     s = get_settings()
+    if s.app_env == "prod" and caller is None:
+        # Anonymous callers in prod get only what the page footer shows.
+        return ConfigResponse(
+            env=s.app_env,
+            version=app_version(),
+            provider_mode="",
+            enabled_chain=[],
+            honesty_text=HONESTY_TEXT,
+            service_links=[],
+        )
     chain = [m.name for m in build_llm_client().chain.enabled_models()]
     return ConfigResponse(
         env=s.app_env,

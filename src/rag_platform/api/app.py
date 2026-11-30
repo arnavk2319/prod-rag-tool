@@ -28,7 +28,12 @@ def create_app() -> FastAPI:
     settings = get_settings()
     assert_safe_to_boot(settings)  # prod refuses fake provider and default secrets
     configure_logging(settings.log_level)
+    # Interactive docs and the schema are for dev and CI only; prod serves none of them.
+    prod = settings.app_env == "prod"
     app = FastAPI(
+        docs_url=None if prod else "/docs",
+        redoc_url=None if prod else "/redoc",
+        openapi_url=None if prod else "/openapi.json",
         title="rag-platform",
         version="1.0.0",
         separate_input_output_schemas=False,

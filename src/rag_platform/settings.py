@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     public_base_url: str = "http://localhost:8000"
     allowed_origins: str = "http://localhost:5173"
+    # None = public outside prod, admin/auditor token only in prod; true/false forces it.
+    metrics_enabled_public: bool | None = None
 
     @model_validator(mode="after")
     def _refuse_dev_secrets_in_prod(self) -> "Settings":
