@@ -27,6 +27,7 @@ import psycopg
 import structlog
 from psycopg.rows import dict_row
 
+from perf.measure import HIT_ITERATIONS, HIT_WARMUP, host_load, load_warning, sample
 from perf.seed import EMB, ROOT, perf_pool, pool_label, prepare, target_dsn
 from perf.slo import SLO_PATH, thresholds
 
@@ -173,8 +174,10 @@ async def http_phase(dsn: str, timings: Timings) -> dict[str, Any]:
         return {"Authorization": f"Bearer {issue_token(p, key)}"}
 
     qs = questions()
-    ids: dict[str, list[str]] = {"miss": [], "hit": [], "follow": [], "load": []}
-    wall: dict[str, list[float]] = {"miss": [], "hit": [], "follow": [], "load": []}
+    ids: dict[str, list[str]] = {"miss": [], "miss_prime": [], "hit": [], "hit_all": [],
+                                 "follow": [], "load": []}  # fmt: skip
+    wall: dict[str, list[float]] = {"miss": [], "miss_prime": [], "hit": [], "hit_all": [],
+                                    "follow": [], "load": []}  # fmt: skip
     codes: dict[int, int] = {}
     seen_cache: dict[str, int] = {}
     transport = httpx.ASGITransport(app=app)
@@ -205,10 +208,26 @@ async def http_phase(dsn: str, timings: Timings) -> dict[str, Any]:
             for q in qs:
                 m = await ask(h0, await chat(h0), q, "miss")
                 seen_cache[m.get("cache", "?")] = seen_cache.get(m.get("cache", "?"), 0) + 1
-            for q in qs:
-                await ask(h0, await chat(h0), q, "hit")
         miss_t = {"embed": list(timings.embed), "sql": list(timings.sql),
                   "rerank": list(timings.rerank)}  # fmt: skip
+        # cache-hit row (T-052): populate, discard a warmup, then N>=200 measured iterations
+        fresh_state()
+        for q in qs:
+            await ask(h0, await chat(h0), q, "miss_prime")
+        hit_cid = await chat(h0)
+        k = 0
+
+        async def hit_once() -> None:
+            nonlocal k
+            m = await ask(h0, hit_cid, qs[k % len(qs)], "hit_all")
+            k += 1
+            if m.get("cache") != "hit":
+                hit_nonhits.append(k)
+
+        hit_nonhits: list[int] = []
+        await sample(hit_once, time.perf_counter, HIT_WARMUP, HIT_ITERATIONS)
+        wall["hit"] = wall["hit_all"][HIT_WARMUP:]
+        ids["hit"] = ids["hit_all"][HIT_WARMUP:]
         timings.clear()
         for i in range(FOLLOWUPS):  # a follow-up in a chat with history: rewrite stage, no cache
             cid = await chat(h0)
@@ -230,14 +249,16 @@ async def http_phase(dsn: str, timings: Timings) -> dict[str, Any]:
         t0 = time.perf_counter()
         await asyncio.gather(*(worker(w) for w in range(CONCURRENCY)))
         elapsed = time.perf_counter() - t0
-    allids = [i for v in ids.values() for i in v]
+    allids = [i for b, v in ids.items() if b != "hit_all" for i in v]
     rows = traces(dsn, allids)
     by = {b: traces(dsn, v) for b, v in ids.items()}
     return {
         "questions": len(qs),
         "rounds": ROUNDS,
         "miss_cache_statuses": seen_cache,
-        "e2e_ms": {b: stat(v) for b, v in wall.items() if b != "load"},
+        "e2e_ms": {
+            b: stat(v) for b, v in wall.items() if b not in ("load", "miss_prime", "hit_all")
+        },
         "stages_ms_miss": stages(by["miss"], "miss"),
         "stages_ms_followup": stages(by["follow"], "bypass"),
         "stages_ms_hit_trace": stages(by["hit"], "hit"),
@@ -258,6 +279,13 @@ async def http_phase(dsn: str, timings: Timings) -> dict[str, Any]:
             "status_codes": {str(k): v for k, v in codes.items()},
             "cache_mix": load_mix,
         },  # fmt: skip
+        "cache_hit_measure": {
+            "warmup": HIT_WARMUP,
+            "iterations": HIT_ITERATIONS,
+            "non_hits": len(hit_nonhits),
+            "host_load": host_load(),
+            "load_warning": load_warning(host_load()),
+        },
         "rows_in_traces": len(rows),
     }
 
@@ -398,6 +426,16 @@ def md(res: dict[str, Any], slo: dict[str, float], rows: list[tuple[str, str, st
         line("cache miss (full pipeline, fake generation)", sm["miss"]),
         line("cache hit", sm["hit"]),
         line("follow-up (history, no cache)", sm["follow"]),
+        "",
+        f"Cache-hit row: {d['cache_hit_measure']['warmup']} warmup iterations discarded, then "
+        f"{d['cache_hit_measure']['iterations']} measured; non-hit responses: "
+        f"{d['cache_hit_measure']['non_hits']}. Host load (1 min avg): "
+        f"{d['cache_hit_measure']['host_load']}.",
+        *(
+            [d["cache_hit_measure"]["load_warning"], ""]
+            if d["cache_hit_measure"]["load_warning"]
+            else []
+        ),
         "",
         f"Retrieval SQL leg (`SqlHybridSearch.fetch`, includes connect and SET ROLE): p50 "
         f"{legs['sql']['p50']} ms, p95 {legs['sql']['p95']} ms over {legs['sql']['n']} calls.",
@@ -546,6 +584,12 @@ async def main() -> int:
     (out / "results.md").write_text("\n".join(parts), encoding="utf-8")
     write_slo(rows, runs[-1]["header"], n)
     print("\n".join(f"{a}: {c} -> {e}" for a, _, c, e in rows))
+    for i, r in enumerate(runs, 1):
+        hit, cm = r["http"]["e2e_ms"]["hit"], r["http"]["cache_hit_measure"]
+        print(f"run {i} cache-hit: n={hit['n']} (warmup {cm['warmup']}) "
+              f"p50={hit['p50']} ms p95={hit['p95']} ms")  # fmt: skip
+        if cm["load_warning"]:
+            print(cm["load_warning"])
     return 0 if all("FAIL" not in r[3] for r in rows) else 1
 
 
