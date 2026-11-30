@@ -20,6 +20,7 @@ Additive optional fields stay in `/v1`. Removals or semantic changes need `/v2`.
 ## Conventions
 
 - Errors: `{error:{code,message,request_id,details?}}`; `429` carries an integer `Retry-After` header.
+- `POST /auth/login` is unauthenticated but rate limited per client IP and per username: repeated failures lock the IP or the username and answer `429 rate_limited` with `Retry-After` (a 429 for unknown and known usernames alike; a wrong password or unknown user is the same `401`).
 - Headers: `Authorization: Bearer` on authenticated routes, `X-Request-ID` accepted and echoed, `Idempotency-Key` (optional) on `create_document`, `create_chat`, `create_message`. Idempotency and `Authorization` are declared in the contract but not yet enforced; stubs answer 501 without credentials.
 - Lists: `limit` (default 50, max 200) and `cursor`; response `{items, next_cursor}`.
 - `DELETE /v1/chats/{id}` is implemented (owner only, `{id, status: "deleted"}`, 404 for other user, other tenant, unknown and already deleted). `PATCH /v1/chats/{id}` is implemented (owner only, same 404 body as delete; the title is trimmed and must be 1 to 200 characters without control, zero-width, bidi or line-separator characters, else 422 `validation_failed`; renaming to the same title is fine; a chat never renamed shows "New chat"; titles are plain text and must be rendered as text). Until real handlers exist, the remaining stubs (the admin quarantine, stage and registry routes) return `501` with the error envelope (`internal_error`, "not implemented").
