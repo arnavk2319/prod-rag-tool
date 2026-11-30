@@ -1,12 +1,13 @@
 """Ingest job message, job states and the queue port. Pure; no I/O."""
 
 import hashlib
+import re
 from dataclasses import dataclass
 from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from rag_platform.domain.policy import PolicyRepository, PolicyStatus
+from rag_platform.domain.policy import PipelinePolicy, PolicyRepository, PolicyStatus
 
 MAX_ATTEMPTS = 1000
 
@@ -86,6 +87,40 @@ class JobStore(Protocol):
     ) -> None:
         """Record one quarantine item per job (idempotent)."""
         ...
+
+
+async def latest_version_rejected(policies: PolicyRepository, job_id: str) -> bool:
+    """True when the newest staged version of this job failed its gate (it can never go live)."""
+    latest: PipelinePolicy | None = None
+    for n in range(MAX_ATTEMPTS + 1):
+        p = await policies.get_for_version(index_version_for(job_id, n))
+        if p is None:
+            break
+        latest = p
+    return latest is not None and latest.status is PolicyStatus.REJECTED
+
+
+_REBASE_SUFFIX = re.compile(r"-r\d+$")
+MAX_VERSION_LEN = 64
+
+
+async def next_rebase_version(policies: PolicyRepository, version: str) -> str:
+    """Name for the version that re-stages `version` on the current live one (`<root>-r<n>`).
+
+    A rebased version still being built resumes; a staged, committed or rejected one never does.
+    """
+    root = _REBASE_SUFFIX.sub("", version)[: MAX_VERSION_LEN - 8]
+    latest: str | None = None
+    for n in range(1, MAX_ATTEMPTS + 1):
+        if await policies.get_for_version(f"{root}-r{n}") is None:
+            break
+        latest = f"{root}-r{n}"
+    if latest is None:
+        return f"{root}-r1"
+    p = await policies.get_for_version(latest)
+    if p is not None and p.status in (PolicyStatus.DECLARED, PolicyStatus.VERIFIED):
+        return latest
+    return f"{root}-r{int(latest.rsplit('-r', 1)[1]) + 1}"
 
 
 async def next_attempt(policies: PolicyRepository, job_id: str) -> int:

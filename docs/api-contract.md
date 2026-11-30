@@ -38,6 +38,12 @@ health; admin or auditor for the version list, the audit list and `audit:verify`
   null for versions built before the policy gate. `policy` is an additive optional field.
 - `POST /index/versions/{version}/commit` runs the data gate through `IndexVersionService`. A failed
   gate is a 409 (`conflict`) and the alias does not move. The rejection is audited.
+  A version staged before another one went live (its parent is no longer live) is not a dead end:
+  the route re-stages it on the live version as `<version>-r<n>` (its own documents are embedded
+  again, the rest is copied forward), commits that, and returns it; the audit entry names the new
+  version and `rebased_from`. At most 3 re-stages per request, then 409. A document whose version
+  is not live reports `indexing` in `GET /documents`, never `live`; an upload of identical bytes
+  whose version failed the gate is staged again.
 - `POST /index/versions/{version}/rollback` points the alias at the live version's parent.
   `{version}` must be that parent, otherwise 409, so a stale console cannot roll back by accident.
 - `GET|PUT /flags/{key}`: the only flag is `generation_enabled` (boolean), stored in `control_flags`.

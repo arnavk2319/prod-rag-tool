@@ -76,6 +76,10 @@ class BindablePolicies(Protocol):
     def bind(self, conn: Any) -> AbstractAsyncContextManager[None]: ...
 
 
+class StaleVersion(Conflict):
+    """The live version moved since this version was staged; rebase it onto the live one."""
+
+
 class GateFailed(Conflict):
     """The data gate failed; the alias did not move. `details` holds the metrics (counts only)."""
 
@@ -168,7 +172,7 @@ class IndexVersionService:
                 raise NotFound("index version not found")
             live = await self._store.live(c)
             if row["parent_version"] != (live[0] if live else None):
-                raise Conflict("the live version moved since this version was built")
+                raise StaleVersion("the live version moved since this version was built")
             done = await self._gate.mark_committed(policy.policy_id, actor=actor, sync=False)
             await self._store.set_alias(c, index_version, live[0] if live else None)
             if self._on_swap is not None:

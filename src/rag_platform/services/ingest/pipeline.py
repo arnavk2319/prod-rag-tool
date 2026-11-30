@@ -44,6 +44,7 @@ from rag_platform.services.ingest.jobs import (
     JobStore,
     doc_id_for,
     index_version_for,
+    next_rebase_version,
 )
 from rag_platform.services.ingest.parsers import MAX_UPLOAD_BYTES
 from rag_platform.services.ingest.quarantine import assess
@@ -206,6 +207,34 @@ class IngestPipeline:
         Raises VersionRejected when the verify gate fails or the version was rejected earlier.
         """
         await self._stage(version, reason, [])
+
+    async def rebase(self, version: str) -> str:
+        """Re-stage a version whose parent is no longer live on top of the current live version.
+
+        The documents the stale version added (those not in its parent policy) are embedded again
+        into a new version `<root>-r<n>`; everything else is copied forward from live. Returns the
+        new version name. Raises NotFound-like RuntimeError when `version` has no policy.
+        """
+        existing = await self._policies.get_for_version(version)
+        if existing is None:
+            raise RuntimeError("version_without_policy")
+        parent = (
+            await self._policies.get(existing.parent_policy_id)
+            if existing.parent_policy_id
+            else None
+        )
+        known = {(d.tenant_id, d.doc_id, d.doc_hash) for d in (parent.documents if parent else ())}
+        added: dict[str, list[str]] = defaultdict(list)
+        for d in existing.documents:
+            if (d.tenant_id, d.doc_id, d.doc_hash) not in known:
+                added[d.tenant_id].append(d.doc_id)
+        new: list[tuple[DocRow, str]] = []
+        for t in sorted(added):
+            for row in await self._docs.list_active(t, added[t]):  # retired meanwhile: dropped
+                new.append((row, await self._text_of(row)))
+        target = await next_rebase_version(self._policies, version)
+        await self._stage(target, f"rebase {version}", new)
+        return target
 
     # ---- job ----------------------------------------------------------------------------
 
