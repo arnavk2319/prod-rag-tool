@@ -15,7 +15,9 @@ from evals.metrics_answer import _fake_only_service
 from evals.metrics_retrieval import read_min_score
 from evals.real_run import compare
 
-FULL = REPO_ROOT / "evals" / "golden_proposed" / "full.yaml"
+from tests.evals_paths import ACTIVE_FULL
+
+FULL = ACTIVE_FULL
 GOLD = REPO_ROOT / "evals" / "golden"
 PROTECTED = [GOLD / "corpus.yaml", GOLD / "smoke.yaml", REPO_ROOT / "evals" / "thresholds.json"]
 
@@ -135,7 +137,8 @@ def test_generator_writes_byte_identical_yaml(
             json.dumps(data, indent=1, sort_keys=True), encoding="utf-8"
         ),
     )
-    g.main()
+    rc = g.main()
+    assert rc == (1 if (GOLD / "full.yaml").is_file() else 0)  # refuses once promoted
     assert FULL.read_bytes() == keep
     assert {p: _sha(p) for p in PROTECTED} == before
 
