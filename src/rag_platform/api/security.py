@@ -6,7 +6,7 @@ from functools import lru_cache
 from typing import Annotated, Any
 
 import psycopg
-from fastapi import Depends
+from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from rag_platform.adapters._pg import SET_TENANT, request_slot, tx
@@ -28,6 +28,19 @@ async def get_current_principal(
     if creds is None or creds.scheme.lower() != "bearer" or not creds.credentials:
         raise Unauthenticated("missing or invalid credentials")
     return decode_token(creds.credentials, get_settings().jwt_signing_key)
+
+
+async def get_optional_principal(request: Request) -> Principal | None:
+    """The caller when a valid bearer token is present, else None (never raises).
+
+    Reads the header directly so the route's OpenAPI entry does not gain a security requirement."""
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    if scheme.lower() != "bearer" or not token.strip():
+        return None
+    try:
+        return decode_token(token.strip(), get_settings().jwt_signing_key)
+    except Unauthenticated:
+        return None
 
 
 def require_role(*roles: str) -> Callable[..., Awaitable[Principal]]:

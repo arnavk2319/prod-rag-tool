@@ -9,7 +9,11 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from rag_platform.api.ready_deps import get_readiness
 from rag_platform.api.routes._common import spec
 from rag_platform.api.schemas import HealthStatus, NotReady
+from rag_platform.api.security import get_optional_principal
+from rag_platform.auth.rbac import allows
+from rag_platform.auth.tokens import Principal
 from rag_platform.services.readiness import Readiness
+from rag_platform.settings import get_settings
 
 router = APIRouter(tags=["ops"])
 
@@ -48,5 +52,14 @@ _METRICS["responses"][200]["content"] = {"text/plain": {"schema": {"type": "stri
 
 
 @router.get("/metrics", **_METRICS)
-async def metrics() -> Response:
+async def metrics(
+    principal: Annotated[Principal | None, Depends(get_optional_principal)],
+) -> Response:
+    s = get_settings()
+    public = s.metrics_enabled_public
+    if public is None:
+        public = s.app_env != "prod"
+    if not public and not (principal and allows(principal.roles, ("admin", "auditor"))):
+        # Same answer as an unknown path, so an anonymous caller learns nothing.
+        return JSONResponse({"error": {"code": "not_found", "message": "not found"}}, 404)
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)

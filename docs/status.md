@@ -135,6 +135,7 @@ Generated from code and config, so it cannot drift from the repository.
 | `log_level` | `INFO` |
 | `public_base_url` | `http://localhost:8000` |
 | `allowed_origins` | `http://localhost:5173` |
+| `metrics_enabled_public` | `None` |
 
 **Compose services, images and host ports** (`compose.yaml`)
 
