@@ -56,4 +56,8 @@ The API refuses request bodies over the base64 size of `MAX_UPLOAD_BYTES` plus 6
 
 `MAX_UPLOAD_BYTES` is read at process start: the `content_base64` field limit is fixed at import, so changing it needs a restart.
 
-`MAX_UPLOAD_BYTES` is read at process start: the `content_base64` field limit is fixed at import, so changing it needs a restart.
+## Production Redis and database passwords
+
+With `APP_ENV=prod` the API, the ingest worker and the privileged worker's Redis connection refuse to boot when `DATABASE_URL` or `REDIS_URL` has no password.
+The password may be in the userinfo (percent-encoded is decoded) or a `password` query parameter; libpq `passfile` is not supported.
+The bundled `compose.yaml` Redis has no password and is for local use only. Setup and the fix are in `docs/runbook.md`.

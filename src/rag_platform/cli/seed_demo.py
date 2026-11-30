@@ -15,6 +15,7 @@ from pathlib import Path
 
 from rag_platform.adapters.fake_job_queue import FakeJobQueue
 from rag_platform.adapters.sql_index_versions import SqlIndexVersionStore
+from rag_platform.auth.boot_guard import assert_urls_have_passwords
 from rag_platform.auth.seed import seed as seed_role_labels
 from rag_platform.ingest_settings import get_ingest_settings
 from rag_platform.services.index_versions import IndexVersionService
@@ -36,6 +37,7 @@ def _active_docs() -> list[dict[str, object]]:
 async def _ingest() -> tuple[int, int, str | None]:
     """Returns (new documents, total active documents, version committed or None)."""
     s = get_settings()
+    assert_urls_have_passwords(s)
     admin = os.environ.get("DATABASE_ADMIN_URL")  # operator host only; never in a container
     ing = Ingest(s, admin_dsn=admin)
     queue = FakeJobQueue()
