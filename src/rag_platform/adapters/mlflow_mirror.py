@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import logging
+import threading
 from typing import Any
 
 from rag_platform.domain.policy import PipelinePolicy
@@ -10,6 +11,8 @@ from rag_platform.domain.policy import PipelinePolicy
 log = logging.getLogger(__name__)
 MODEL_NAME = "rag-index-policy"
 TAG_REASON_MAX = 100
+SOURCE_SCHEME = "rag-index-policy"
+_create_lock = threading.Lock()  # one creator per process; other processes are handled by re-get
 
 
 def tags_for(p: PipelinePolicy) -> dict[str, str]:
@@ -25,8 +28,32 @@ def tags_for(p: PipelinePolicy) -> dict[str, str]:
 
 
 def source_for(p: PipelinePolicy) -> str:
-    """A URI MLflow accepts as a model version source; it names the policy, nothing is stored."""
-    return f"mlflow-artifacts:/policy/{p.policy_id}"
+    """A URI MLflow 3.x accepts as a model version source; it names the policy, nothing is stored.
+
+    `mlflow-artifacts:/...` is rejected by the server (it requires a run_id), and http(s) is
+    rejected too. A private scheme is accepted and is never dereferenced.
+    """
+    return f"{SOURCE_SCHEME}://policy/{p.policy_id}"
+
+
+def _exists(c: Any) -> bool:
+    with contextlib.suppress(Exception):  # absent (or unreachable; create will then raise)
+        c.get_registered_model(MODEL_NAME)
+        return True
+    return False
+
+
+def _get_or_create_model(c: Any) -> None:
+    """Get the registered model, creating it once. Tolerates a concurrent creator."""
+    if _exists(c):
+        return
+    with _create_lock:
+        if _exists(c):  # another thread may have created it
+            return
+        try:
+            c.create_registered_model(MODEL_NAME)
+        except Exception:  # noqa: BLE001 - lost a race with another process: it must exist now
+            c.get_registered_model(MODEL_NAME)
 
 
 class MlflowRegistryMirror:
@@ -47,11 +74,7 @@ class MlflowRegistryMirror:
     async def register_candidate(self, policy: PipelinePolicy) -> str | None:
         def work() -> str:
             c = self._client()
-            try:
-                c.get_registered_model(MODEL_NAME)
-            except Exception:  # noqa: BLE001 - absent (or a race with another creator)
-                with contextlib.suppress(Exception):
-                    c.create_registered_model(MODEL_NAME)
+            _get_or_create_model(c)
             source = source_for(policy)
             existing = c.search_model_versions(f"name='{MODEL_NAME}' and source_path='{source}'")
             if existing:  # retry of an earlier registration: reuse it, no duplicate version
