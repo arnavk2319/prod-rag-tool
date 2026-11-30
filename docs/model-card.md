@@ -31,7 +31,7 @@ ends in a cited answer or an abstention, and so tests never call a model.
 ## Out-of-scope use
 
 - Any real personal, medical, legal or financial data: the corpus is synthetic and PII handling is described in
-  [data-policy.md](data-policy.md), with limits.
+  [data-policy.md](data-policy.md), with limits. Chat history stores PII-redacted text (typed placeholders), so a pasted SSN or card cannot be read back; regex misses are bounded by the 30-day retention default.
 - Decisions that need a guaranteed-correct answer. The verifier is lexical, not an entailment check.
 - Multi-node or internet-scale serving: see the limits in [capacity.md](capacity.md).
 

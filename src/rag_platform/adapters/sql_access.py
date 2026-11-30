@@ -13,6 +13,8 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
+from rag_platform.chat_pii_settings import get_chat_pii_settings
+from rag_platform.services.chat_pii import redact_for_store
 from rag_platform.services.generation.trace import clean_trace_id, row_key
 
 Conn = psycopg.AsyncConnection[dict[str, Any]]
@@ -209,7 +211,10 @@ async def insert_message(
     citations: list[dict[str, Any]],
 ) -> None:
     """created_at is the statement clock, so a question and its answer in one transaction keep
-    their order."""
+    their order. PII is redacted here, the single write path (ADR-0013); citations hold ids and
+    spans only."""
+    if get_chat_pii_settings().chat_redact_before_store:
+        content = redact_for_store(content)
     await conn.execute(
         "INSERT INTO chat_messages (message_id, session_id, tenant_id, role, content, citations, "
         "created_at) VALUES (%s, %s, %s, %s, %s, %s, clock_timestamp())",
