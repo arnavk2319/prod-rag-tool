@@ -13,6 +13,7 @@ from rag_platform.domain.errors import (
     AppError,
     Internal,
     NotFound,
+    PayloadTooLarge,
     UpstreamTimeout,
     UpstreamUnavailable,
     ValidationFailed,
@@ -63,6 +64,11 @@ def install_error_handlers(app: FastAPI) -> None:
         return to_response(exc if isinstance(exc, AppError) else Internal())
 
     async def validation(_: Request, exc: Exception) -> JSONResponse:
+        if isinstance(exc, RequestValidationError) and any(
+            e.get("type") == "string_too_long" and e.get("loc", ())[-1:] == ("content_base64",)
+            for e in exc.errors()
+        ):
+            return to_response(PayloadTooLarge("file_too_large"))  # fixed text, no echo
         return to_response(ValidationFailed("invalid request"))
 
     async def http(_: Request, exc: Exception) -> JSONResponse:

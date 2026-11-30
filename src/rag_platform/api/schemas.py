@@ -10,6 +10,13 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from rag_platform.ingest_settings import get_ingest_settings
+
+
+def base64_limit(max_bytes: int) -> int:
+    """Longest base64 text for `max_bytes` decoded bytes (4/3 growth plus padding slack)."""
+    return (max_bytes * 4) // 3 + 8
+
 
 class _Request(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -134,7 +141,7 @@ class DocumentCreate(_Request):
     title: str = Field(min_length=1, max_length=512)
     filename: str = Field(min_length=1, max_length=255)
     content_type: str
-    content_base64: str
+    content_base64: str = Field(max_length=base64_limit(get_ingest_settings().max_upload_bytes))
     acl_labels: list[str] = Field(default_factory=list)
     effective_date: date | None = None
 

@@ -17,6 +17,7 @@ from rag_platform.adapters.redis_privileged_rpc import Handler, PrivilegedServer
 from rag_platform.adapters.sql_index_versions import SqlIndexVersionStore
 from rag_platform.adapters.sql_index_writer import SqlIndexWriter
 from rag_platform.adapters.sql_policy_repository import SqlPolicyRepository
+from rag_platform.auth.boot_guard import assert_urls_have_passwords
 from rag_platform.domain.errors import Conflict, NotFound, ValidationFailed
 from rag_platform.domain.policy import PolicyStatus
 from rag_platform.domain.privileged_ops import (
@@ -114,6 +115,7 @@ async def _main() -> None:
     from redis.asyncio import Redis
 
     s = get_settings()
+    assert_urls_have_passwords(s, ("redis_url",))  # owner DSN comes from the file secret
     configure_logging(s.log_level)
     key = get_ingest_settings().admin_job_hmac_key
     problem = hmac_key_problem(key) if s.app_env == "prod" else (None if key else "key not set")
