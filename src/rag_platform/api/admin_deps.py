@@ -44,11 +44,16 @@ def get_privileged_client() -> PrivilegedClient:
     )  # fmt: skip
 
 
+def _mirror(uri: str) -> MlflowRegistryMirror:
+    m = get_ingest_settings()
+    return MlflowRegistryMirror(uri, m.mlflow_timeout_s, m.mlflow_attempts)
+
+
 @lru_cache
 def _service() -> IndexVersionService:
     s = get_settings()
     policies = SqlPolicyRepository(s.database_url)
-    mirror: RegistryMirror = MlflowRegistryMirror(s.mlflow_tracking_uri)
+    mirror: RegistryMirror = _mirror(s.mlflow_tracking_uri)
     gate = PolicyGate(policies, SqlAuditLog(s.database_url), _SystemClock(), mirror)
     store = RpcIndexVersionStore(SqlIndexVersionStore(s.database_url), get_privileged_client())
     return IndexVersionService(store, policies, gate)
@@ -90,7 +95,7 @@ def _stager() -> Stager:
         policies,
         SqlAuditLog(s.database_url),
         _SystemClock(),
-        MlflowRegistryMirror(s.mlflow_tracking_uri),
+        _mirror(s.mlflow_tracking_uri),
     )
     writer = RpcIndexWriter(s.database_url, rpc)
     pipeline = IngestPipeline(

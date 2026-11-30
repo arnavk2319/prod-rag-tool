@@ -170,6 +170,7 @@ async def create_document(
         store=deps.store, jobs=deps.jobs, queue=deps.queue, docs=deps.docs, policies=deps.policies,
         tenant_id=p.tenant_id, filename=body.filename, data=data, acl_labels=tuple(labels),
         mime=body.content_type, max_bytes=get_ingest_settings().max_upload_bytes,
+        may_revive=_is_admin(ctx),
     )  # fmt: skip
     doc_id = doc_id_for(sub.raw_sha256)
     await access.claim_owner(ctx.conn, p.tenant_id, sub.job_id, p.user_id, body.title, labels)
