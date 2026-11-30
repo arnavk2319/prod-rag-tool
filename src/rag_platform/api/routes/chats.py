@@ -9,6 +9,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Request
 
 from rag_platform.adapters import sql_access, sql_flags, sql_version_reads
+from rag_platform.adapters import sql_upload_access as upload_access
 from rag_platform.api.chat_deps import Generation
 from rag_platform.api.limits_deps import Cache, Limits
 from rag_platform.api.routes._common import Cursor, Limit, spec
@@ -270,6 +271,10 @@ async def _ask(
             served = _cached_message(hit, id, message_id, trace_id, t0)
         except (KeyError, TypeError, ValueError):  # unreadable entry: treat as a miss
             served = None
+        if served is not None and await upload_access.any_retired(
+            ctx.conn, p.tenant_id, [c.document_id for c in served.citations]
+        ):
+            served = None  # cites a deleted document: a miss, so retrieval answers afresh
         if served is not None:
             msg = served
             await _store_exchange(ctx, id, body.content, message_id, msg.content, msg.citations)

@@ -22,7 +22,8 @@ Additive optional fields stay in `/v1`. Removals or semantic changes need `/v2`.
 - Errors: `{error:{code,message,request_id,details?}}`; `429` carries an integer `Retry-After` header.
 - Headers: `Authorization: Bearer` on authenticated routes, `X-Request-ID` accepted and echoed, `Idempotency-Key` (optional) on `create_document`, `create_chat`, `create_message`. Idempotency and `Authorization` are declared in the contract but not yet enforced; stubs answer 501 without credentials.
 - Lists: `limit` (default 50, max 200) and `cursor`; response `{items, next_cursor}`.
-- `DELETE /v1/chats/{id}` is implemented (owner only, `{id, status: "deleted"}`, 404 for other user, other tenant, unknown and already deleted). `PATCH /v1/chats/{id}` is implemented (owner only, same 404 body as delete; the title is trimmed and must be 1 to 200 characters without control, zero-width, bidi or line-separator characters, else 422 `validation_failed`; renaming to the same title is fine; a chat never renamed shows "New chat"; titles are plain text and must be rendered as text). Until real handlers exist, the remaining stubs (`DELETE /v1/documents/{id}` and the admin quarantine, stage and registry routes) return `501` with the error envelope (`internal_error`, "not implemented").
+- `DELETE /v1/chats/{id}` is implemented (owner only, `{id, status: "deleted"}`, 404 for other user, other tenant, unknown and already deleted). `PATCH /v1/chats/{id}` is implemented (owner only, same 404 body as delete; the title is trimmed and must be 1 to 200 characters without control, zero-width, bidi or line-separator characters, else 422 `validation_failed`; renaming to the same title is fine; a chat never renamed shows "New chat"; titles are plain text and must be rendered as text). Until real handlers exist, the remaining stubs (the admin quarantine, stage and registry routes) return `501` with the error envelope (`internal_error`, "not implemented").
+- `DELETE /v1/documents/{id}` is implemented (admin only, `{id, status: "deleted"}`). It retires the document, removes its raw object and writes an audit row (`admin.document.delete`, id only) in one transaction. 404 for another tenant, no label access, unknown, pending upload and already deleted (one body, no existence oracle); 403 for non-admins. Retrieval stops returning the document at once (a `retired` condition inside the retrieval SQL, by document status and not by index version, so a rollback to an older version still hides it, and a cached answer citing it is a miss). Retained older index versions keep the chunk text until retention drops them ([data-policy.md](data-policy.md)). No schema or status-code change.
 - `versions` on a message carries `index_version`, `embedding_model`, `prompt_version` and the optional `policy_hash` (pipeline policy of the serving index version, ADR-0006; absent for versions built before the policy gate).
 
 ## Admin API (T-027)
@@ -79,8 +80,9 @@ Known limits (T-027, for the reviewer and the human):
   audit row is written on the request transaction. A failure between the two leaves a committed
   swap with only the policy-level audit row (`policy.commit` / `policy.rollback`, written inside the
   swap transaction). The rollback target check is not atomic with the swap.
-- Deferred: the chat kill-switch test (needs T-024, `create_message` is a stub) and audit rows for
-  registry pointer changes (`put_registry_pointers` is still 501).
+- Deferred: audit rows for registry pointer changes (`put_registry_pointers` is implemented, but
+  whether it writes an audit row has not been verified here). The chat kill-switch test now exists
+  (`tests/api/test_chat_db.py::test_kill_switch_stops_generation`) and `create_message` is implemented.
 
 ## Chat, trace, config and chunk API (T-024)
 

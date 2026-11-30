@@ -10,16 +10,15 @@ from pathlib import PurePath
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import JSONResponse
 
-from rag_platform.adapters import sql_access
+from rag_platform.adapters import sql_access, sql_audit
 from rag_platform.adapters import sql_upload_access as access
 from rag_platform.adapters.redis_job_queue import RedisJobQueue
 from rag_platform.adapters.sql_document_repository import SqlDocumentRepository
 from rag_platform.adapters.sql_ingest_jobs import SqlJobStore
 from rag_platform.adapters.sql_object_store import PostgresObjectStore
 from rag_platform.adapters.sql_policy_repository import SqlPolicyRepository
-from rag_platform.api.routes._common import Cursor, Limit, not_implemented, spec
+from rag_platform.api.routes._common import Cursor, Limit, spec
 from rag_platform.api.schemas import (
     ActionResult,
     Chunk,
@@ -214,8 +213,26 @@ async def get_document(id: str, ctx: Ctx) -> Document:
 
 
 @router.delete("/documents/{id}", **spec("delete_document", ActionResult, summary="Delete"))
-async def delete_document(id: str, request: Request) -> JSONResponse:
-    return not_implemented(request)
+async def delete_document(id: str, ctx: Ctx) -> ActionResult:
+    # Admin only. Retire the document and drop its raw object in ONE transaction on the request
+    # connection (ADR-0011: no nested `tx`), with an audit row. Retrieval stops returning it at once
+    # (status filter inside the retrieval SQL). Another tenant's, hidden, unknown, pending and
+    # already deleted documents all answer the same 404 (no existence oracle). A comment, not a
+    # docstring: a docstring would change the published OpenAPI description.
+    p = ctx.principal
+    row = await access.get_document(
+        ctx.conn, p.tenant_id, p.user_id, sorted(ctx.labels), admin=_is_admin(ctx), doc_id=id
+    )
+    if row is None or row["status"] != "live":  # pending/quarantined uploads have no document row
+        raise NotFound("document not found")
+    if not await access.retire_document(ctx.conn, p.tenant_id, id):
+        raise NotFound("document not found")
+    await sql_audit.append(
+        ctx.conn, tenant_id=p.tenant_id, actor=p.user_id, action="admin.document.delete",
+        target=id, detail={},
+    )  # fmt: skip
+    await ctx.conn.commit()
+    return ActionResult(id=id, status="deleted")
 
 
 @router.get(

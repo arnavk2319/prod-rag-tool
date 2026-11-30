@@ -148,7 +148,9 @@ class InMemorySource:
         enforce_dates: bool = True,
         drop: Iterable[str] = (),
         tokenize: Callable[[str], set[str]] | None = None,
+        retired: Iterable[str] = (),
     ) -> None:
+        self._retired = frozenset(retired)  # document ids of retired documents: never returned
         self._tokenize = tokenize or (lambda t: set(t.lower().split()))
         self._corpus = tuple(corpus)
         dropped = set(drop)
@@ -198,6 +200,8 @@ class InMemorySource:
             par = by_parent.get(pid)
             if par is None or (self._tenant and par.tenant != tenant_id):
                 continue  # forged / orphan link resolves to nothing
+            if f"doc-{pid}" in self._retired or f"doc-{r.parent_id}" in self._retired:
+                continue  # retired document (child's or parent's): same as the SQL anti-join
             if not (
                 self._ok("child", r.c_labels, user_labels, r.c_dates, as_of)
                 and self._ok("parent", par.labels, user_labels, (par.effective, par.expires), as_of)

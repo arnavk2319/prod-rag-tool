@@ -51,6 +51,15 @@ _LIST_SQL = (
     "AND (%(after)s::text IS NULL OR v.doc_id > %(after)s) ORDER BY v.doc_id LIMIT %(limit)s"
 )
 _GET_DOC_SQL = f"SELECT * FROM {_VISIBLE} v WHERE v.doc_id = %(doc)s"
+_RETIRE_SQL = (
+    "UPDATE documents SET status = 'retired' WHERE tenant_id = %s AND doc_id = %s "
+    "AND status = 'active' RETURNING doc_hash"
+)
+_ANY_RETIRED_SQL = (
+    "SELECT 1 FROM documents WHERE tenant_id = %s AND doc_id = ANY(%s) "
+    "AND status = 'retired' LIMIT 1"
+)
+_DROP_RAW_SQL = "DELETE FROM raw_objects WHERE tenant_id = %s AND sha256 = %s"
 _GET_JOB_SQL = (
     "SELECT j.job_id, j.status, j.doc_id, j.created_at, j.updated_at, "
     "COALESCE(q.reason, j.error) AS reason, " + _SHA_DOC + " AS doc_key "
@@ -91,6 +100,26 @@ async def get_document(
         {"t": tenant_id, "u": user_id, "labels": labels, "admin": admin, "doc": doc_id},
     )
     return await cur.fetchone()
+
+
+async def retire_document(conn: Conn, tenant_id: str, doc_id: str) -> int:
+    """Mark every active version of the document `retired` and drop its raw object, on the
+    caller's transaction (one commit for both, and the audit row). Returns rows retired.
+    Retrieval hides the document at once (anti-join on `documents.status`); the raw bytes go
+    here; indexed chunk text stays in retained index versions until retention drops them."""
+    cur = await conn.execute(_RETIRE_SQL, (tenant_id, doc_id))
+    rows = await cur.fetchall()
+    for r in rows:
+        await conn.execute(_DROP_RAW_SQL, (tenant_id, r["doc_hash"]))
+    return len(rows)
+
+
+async def any_retired(conn: Conn, tenant_id: str, doc_ids: list[str]) -> bool:
+    """True when one of the documents is retired (a cached answer must not outlive its delete)."""
+    if not doc_ids:
+        return False
+    cur = await conn.execute(_ANY_RETIRED_SQL, (tenant_id, doc_ids))
+    return await cur.fetchone() is not None
 
 
 async def get_job(

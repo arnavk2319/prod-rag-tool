@@ -1,10 +1,13 @@
+# ruff: noqa: S608
 """Hybrid retrieval in ONE SQL statement over the live index version, as `rag_app` under RLS.
 
 The statement reads the live alias, runs a vector leg (HNSW, cosine) and a full-text leg
 (`websearch_to_tsquery`), each limited to the tenant, the user's ACL labels and `as_of`, fuses
 them with reciprocal rank fusion, and returns the kept children and their parents as two JSON
 arrays. The same ACL and date predicates apply to the child and to its parent (the parent's
-dates and labels are authoritative); a row with empty `acl_labels` never matches. The filters
+dates and labels are authoritative); a row with empty `acl_labels` never matches. A chunk or
+parent whose document is `retired` never matches (anti-join on `documents`, all legs and the
+parent fetch). The filters
 are written out in both legs on purpose (no composed SQL). Filters sit in the
 scan quals so pgvector's iterative scan keeps walking the graph until the limit is met.
 
@@ -24,6 +27,16 @@ from rag_platform.services.retrieval.service import RetrievalConfig
 _SET_ITERATIVE = "SELECT set_config('hnsw.iterative_scan', 'relaxed_order', true)"
 _SET_EF = "SELECT set_config('hnsw.ef_search', %s, true)"
 
+# Retired documents never surface (ADR-0002 tenancy-in-query; document delete). An anti-join on the
+# documents primary key prefix (tenant_id, doc_id): a chunk whose document row is missing is kept
+# (no failure), RLS on `documents` scopes the probe to the caller's tenant. By document status, not
+# index version, so an old version rolled back to still hides a retired document.
+_RETIRED_C = (
+    "SELECT 1 FROM documents d WHERE d.tenant_id = c.tenant_id AND d.doc_id = c.doc_id "
+    "AND d.status = 'retired'"
+)
+_RETIRED_P = _RETIRED_C.replace("c.", "p.")
+
 HYBRID_SQL = (
     "WITH live AS (SELECT index_version FROM index_alias WHERE alias = 'live'), "
     "vec AS (SELECT chunk_id, row_number() OVER (ORDER BY dist, chunk_id) AS rnk FROM ("
@@ -32,11 +45,13 @@ HYBRID_SQL = (
     "AND c.acl_labels <@ %(labels)s::text[] AND cardinality(c.acl_labels) > 0 "
     "AND c.effective_date <= %(as_of)s::date "
     "AND (c.expires_date IS NULL OR c.expires_date > %(as_of)s::date) "
+    "AND NOT EXISTS (" + _RETIRED_C + ") "
     "AND EXISTS (SELECT 1 FROM parent_chunks p WHERE p.index_version = c.index_version "
     "AND p.tenant_id = c.tenant_id AND p.parent_id = c.parent_id "
     "AND p.acl_labels <@ %(labels)s::text[] AND cardinality(p.acl_labels) > 0 "
     "AND p.effective_date <= %(as_of)s::date "
-    "AND (p.expires_date IS NULL OR p.expires_date > %(as_of)s::date)) "
+    "AND (p.expires_date IS NULL OR p.expires_date > %(as_of)s::date) "
+    "AND NOT EXISTS (" + _RETIRED_P + ")) "
     "ORDER BY c.embedding <=> %(qvec)s::vector LIMIT %(n_vec)s::int) v), "
     "txt AS (SELECT chunk_id, row_number() OVER (ORDER BY rk DESC, chunk_id) AS rnk FROM ("
     "SELECT c.chunk_id, ts_rank_cd(c.tsv, q.query) AS rk "
@@ -45,11 +60,13 @@ HYBRID_SQL = (
     "AND c.acl_labels <@ %(labels)s::text[] AND cardinality(c.acl_labels) > 0 "
     "AND c.effective_date <= %(as_of)s::date "
     "AND (c.expires_date IS NULL OR c.expires_date > %(as_of)s::date) "
+    "AND NOT EXISTS (" + _RETIRED_C + ") "
     "AND EXISTS (SELECT 1 FROM parent_chunks p WHERE p.index_version = c.index_version "
     "AND p.tenant_id = c.tenant_id AND p.parent_id = c.parent_id "
     "AND p.acl_labels <@ %(labels)s::text[] AND cardinality(p.acl_labels) > 0 "
     "AND p.effective_date <= %(as_of)s::date "
-    "AND (p.expires_date IS NULL OR p.expires_date > %(as_of)s::date)) "
+    "AND (p.expires_date IS NULL OR p.expires_date > %(as_of)s::date) "
+    "AND NOT EXISTS (" + _RETIRED_P + ")) "
     "AND c.tsv @@ q.query ORDER BY rk DESC, c.chunk_id LIMIT %(n_txt)s::int) t), "
     "fused AS (SELECT coalesce(v.chunk_id, t.chunk_id) AS chunk_id, "
     "coalesce(1.0 / (%(k)s::int + v.rnk), 0) + coalesce(1.0 / (%(k)s::int + t.rnk), 0) AS rrf "
@@ -57,12 +74,13 @@ HYBRID_SQL = (
     "ORDER BY 2 DESC, 1 LIMIT %(keep)s::int), "
     "cand AS (SELECT c.*, f.rrf FROM fused f JOIN chunks c ON c.chunk_id = f.chunk_id "
     "AND c.index_version = (SELECT index_version FROM live) "
-    "AND c.tenant_id = %(tenant_id)s::text), "
+    "AND c.tenant_id = %(tenant_id)s::text AND NOT EXISTS (" + _RETIRED_C + ")), "
     "par AS (SELECT p.* FROM parent_chunks p WHERE "
     "p.index_version = (SELECT index_version FROM live) AND p.tenant_id = %(tenant_id)s::text "
     "AND p.acl_labels <@ %(labels)s::text[] AND cardinality(p.acl_labels) > 0 "
     "AND p.effective_date <= %(as_of)s::date "
     "AND (p.expires_date IS NULL OR p.expires_date > %(as_of)s::date) "
+    "AND NOT EXISTS (" + _RETIRED_P + ") "
     "AND p.parent_id IN (SELECT parent_id FROM cand)) "
     "SELECT (SELECT index_version FROM live) AS index_version, "
     "(SELECT coalesce(jsonb_agg(jsonb_build_object("
