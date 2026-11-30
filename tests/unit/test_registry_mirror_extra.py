@@ -22,6 +22,7 @@ class StubClient:
     log: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = []
     aliases: dict[str, str] = {}
     n = 0
+    by_source: dict[str, str] = {}
     fail: str | None = None
     sleep = 0.0
 
@@ -40,7 +41,9 @@ class StubClient:
 
     def search_model_versions(self, flt: str) -> list[Any]:
         self._go("search_model_versions", flt)
-        return []
+        return [
+            types.SimpleNamespace(version=v) for k, v in StubClient.by_source.items() if k in flt
+        ]
 
     def create_registered_model(self, name: str) -> None:
         self._go("create_registered_model", name)
@@ -48,11 +51,16 @@ class StubClient:
     def create_model_version(self, name: str, source: str, tags: dict[str, str]) -> Any:
         self._go("create_model_version", name, source=source, tags=tags)
         StubClient.n += 1
+        StubClient.by_source[source] = str(StubClient.n)
         return types.SimpleNamespace(version=str(StubClient.n))
 
     def set_registered_model_alias(self, name: str, alias: str, version: str) -> None:
         self._go("set_registered_model_alias", name, alias, version)
         StubClient.aliases[alias] = version
+
+    def get_model_version_by_alias(self, name: str, alias: str) -> Any:
+        self._go("get_model_version_by_alias", name, alias)
+        return types.SimpleNamespace(version=StubClient.aliases[alias])
 
     def delete_registered_model_alias(self, name: str, alias: str) -> None:
         self._go("delete_registered_model_alias", name, alias)
@@ -63,6 +71,8 @@ class StubClient:
 def stub(monkeypatch: pytest.MonkeyPatch) -> type[StubClient]:
     StubClient.log, StubClient.aliases = [], {}
     StubClient.n, StubClient.fail, StubClient.sleep = 0, None, 0.0
+    StubClient.by_source = {}
+    monkeypatch.setattr("rag_platform.adapters.mlflow_mirror.RETRY_BASE_S", 0.0)
     ml = types.ModuleType("mlflow")
     ml.set_tracking_uri = lambda uri: None  # type: ignore[attr-defined]
     tr = types.ModuleType("mlflow.tracking")
@@ -219,3 +229,114 @@ async def test_concurrent_register_calls_do_not_deadlock(stub: type[StubClient])
     m = MlflowRegistryMirror("u")
     res = await asyncio.gather(*[m.register_candidate(pol(f"p{i}")) for i in range(5)])
     assert sorted(res) == ["1", "2", "3", "4", "5"]
+
+
+async def test_timeout_then_recovery_registers_on_a_later_attempt(
+    stub: type[StubClient],
+) -> None:
+    stub.sleep = 0.3  # the first attempt times out; the server then recovers
+    m = MlflowRegistryMirror("u", timeout_s=0.2, attempts=3)
+
+    async def recover() -> None:
+        await asyncio.sleep(0.1)
+        stub.sleep = 0.0
+
+    asyncio.get_running_loop().create_task(recover())  # noqa: RUF006
+    assert await m.register_candidate(pol()) == "1"
+    assert stub.aliases == {"candidate": "1"}
+    assert len([e for e in stub.log if e[0] == "create_model_version"]) == 1
+
+
+async def test_attempts_are_bounded(stub: type[StubClient]) -> None:
+    stub.fail = "search_model_versions"
+    m = MlflowRegistryMirror("u", attempts=3)
+    assert await m.register_candidate(pol()) is None
+    assert len([e for e in stub.log if e[0] == "search_model_versions"]) == 3
+
+
+async def test_retry_logs_class_name_only(
+    stub: type[StubClient], caplog: pytest.LogCaptureFixture
+) -> None:
+    stub.fail = "*"
+    caplog.set_level("DEBUG")
+    assert await MlflowRegistryMirror("u", attempts=2).register_candidate(pol()) is None
+    assert "RuntimeError" in caplog.text
+    assert "secret" not in caplog.text
+
+
+async def test_resync_loop_syncs_a_version_that_timed_out_earlier() -> None:
+    from rag_platform.worker.resync import resync_loop
+    from tests.unit.test_policy_gate import OK, make
+
+    gate, repo, mirror, _ = make()
+    mirror.down = True  # the commit-time mirror call fails
+    p = await gate.declare(draft(), declared_by="t")
+    await gate.verify(p.policy_id, OK)
+    await gate.mark_indexed(p.policy_id)
+    await gate.mark_committed(p.policy_id)
+    assert [r.policy_id for r in await repo.list_unsynced(10)] == [p.policy_id]
+    mirror.down = False
+    stop = asyncio.Event()
+    task = asyncio.create_task(resync_loop(repo, mirror, stop, interval_s=0.05))
+    await asyncio.sleep(0.2)
+    stop.set()
+    await task
+    assert await repo.list_unsynced(10) == []
+    assert mirror.aliases.get("champion") == mirror.versions[p.policy_id]
+
+
+async def test_resync_loop_disabled_at_zero_and_never_raises() -> None:
+    from rag_platform.worker.resync import resync_loop
+
+    class Broken:
+        async def list_unsynced(self, limit: int) -> list[Any]:
+            raise RuntimeError("db down")
+
+    stop = asyncio.Event()
+    await resync_loop(Broken(), object(), stop, interval_s=0)  # type: ignore[arg-type]
+    task = asyncio.create_task(resync_loop(Broken(), object(), stop, interval_s=0.01))  # type: ignore[arg-type]
+    await asyncio.sleep(0.05)
+    stop.set()
+    await task
+
+
+def test_mlflow_knob_defaults_are_safe() -> None:
+    from rag_platform.ingest_settings import IngestSettings
+
+    s = IngestSettings(_env_file=None)  # type: ignore[call-arg]
+    assert (s.mlflow_timeout_s, s.mlflow_attempts, s.mlflow_resync_interval_s) == (5.0, 2, 60.0)
+
+
+async def test_alias_duplicate_key_on_same_target_is_idempotent(
+    stub: type[StubClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = {"n": 0}
+    orig = StubClient.set_registered_model_alias
+
+    def lose_race(self: StubClient, name: str, alias: str, version: str) -> None:
+        calls["n"] += 1
+        StubClient.aliases[alias] = version  # the other writer won with the same target
+        raise RuntimeError("duplicate key value violates registered_model_alias_pk")
+
+    monkeypatch.setattr(StubClient, "set_registered_model_alias", lose_race)
+    assert await MlflowRegistryMirror("u").promote_champion(pol(version="4")) is True
+    assert calls["n"] == 1
+    monkeypatch.setattr(StubClient, "set_registered_model_alias", orig)
+
+
+async def test_alias_conflict_with_other_target_is_retried_once(
+    stub: type[StubClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub.aliases["champion"] = "1"
+    orig = StubClient.set_registered_model_alias
+    calls = {"n": 0}
+
+    def flaky(self: StubClient, name: str, alias: str, version: str) -> None:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("duplicate key")
+        orig(self, name, alias, version)
+
+    monkeypatch.setattr(StubClient, "set_registered_model_alias", flaky)
+    assert await MlflowRegistryMirror("u").promote_champion(pol(version="2")) is True
+    assert stub.aliases["champion"] == "2"

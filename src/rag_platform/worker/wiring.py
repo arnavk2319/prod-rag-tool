@@ -51,9 +51,11 @@ class Ingest:
         self.jobs = SqlJobStore(dsn)
         self.docs = SqlDocumentRepository(dsn)
         self.policies = SqlPolicyRepository(dsn)
-        gate = PolicyGate(
-            self.policies, SqlAuditLog(dsn), _Clock(), MlflowRegistryMirror(s.mlflow_tracking_uri)
+        mset = get_ingest_settings()
+        self.mirror = MlflowRegistryMirror(
+            s.mlflow_tracking_uri, mset.mlflow_timeout_s, mset.mlflow_attempts
         )
+        gate = PolicyGate(self.policies, SqlAuditLog(dsn), _Clock(), self.mirror)
         self.gate = gate
         writer: SqlIndexWriter
         if admin_dsn:

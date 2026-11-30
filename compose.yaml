@@ -40,11 +40,11 @@ services:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz', timeout=8)"]
       interval: 10s
-      timeout: 3s
-      retries: 6
-      start_period: 15s
+      timeout: 10s
+      retries: 18
+      start_period: 60s
     mem_limit: 512m
 
   # ingest worker: consumes the Redis stream and stages index versions (commit is an admin action)
@@ -150,11 +150,11 @@ services:
     depends_on:
       postgres: {condition: service_healthy}
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:5000/health', timeout=2)"]
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:5000/health', timeout=8)"]
       interval: 10s
-      timeout: 3s
-      retries: 10
-      start_period: 30s
+      timeout: 10s
+      retries: 30
+      start_period: 120s
     mem_limit: 768m
 
   ollama:
