@@ -263,7 +263,7 @@
       "gate": 38,
       "tune": 28
     },
-    "thresholds_sha256": "10d7efc4106049777c98d809ce3fc3166522c929ad40ccae493c44473a4a865d",
+    "thresholds_sha256": "47acdb823d3b0caf6988c69fb9a5a6b65c494b2f4b4f331b68d6d88b1ef0e2c3",
     "tune_metrics": {
       "context_must_contain": 0.909091,
       "context_recall": 0.909091,
@@ -324,7 +324,7 @@
     "tenant_leak": 0
   },
   "header": "mechanism proof, not model quality (provider: fake-extractive)",
-  "inputs_hash": "3b26b95e9e7130797b64761f969fecd5f92213cd8be49f5d88621393735cfcba",
+  "inputs_hash": "52f6d0e9ed8e08227c84f1fd78772a17333eee087a4f87fe5211087c2eaa2702",
   "metrics": {
     "chunk_determinism": 1.0,
     "injection_block_rate": 1.0,
