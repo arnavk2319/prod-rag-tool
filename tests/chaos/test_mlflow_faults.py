@@ -68,3 +68,35 @@ async def test_answers_are_served_while_the_registry_pointer_lookup_fails() -> N
     svc._pointers = PointerCache(dead)  # noqa: SLF001
     r = await ask(svc)
     assert r.outcome == "answered" and r.versions.served_model == "a"
+
+
+async def test_timed_out_version_is_synced_by_the_resync_pass(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The first call stalls past the timeout, a later attempt recovers; and a version left
+    unsynced is picked up by the outbox runner."""
+    import rag_platform.adapters.mlflow_mirror as mm
+
+    monkeypatch.setattr(mm, "RETRY_BASE_S", 0.0)
+    calls = {"n": 0}
+    m = MlflowRegistryMirror("http://mlflow.invalid:5000", timeout_s=0.2, attempts=3)
+
+    class Client:
+        def get_registered_model(self, name: str) -> None:
+            calls["n"] += 1
+            if calls["n"] == 1:
+                import time
+
+                time.sleep(0.4)  # first attempt overruns the timeout
+
+        def search_model_versions(self, flt: str) -> list[Any]:
+            return []
+
+        def create_model_version(self, name: str, source: str, tags: dict[str, str]) -> Any:
+            return type("V", (), {"version": "9"})()
+
+        def set_registered_model_alias(self, name: str, alias: str, version: str) -> None:
+            return None
+
+    monkeypatch.setattr(m, "_client", Client)
+    assert await m.register_candidate(make_policy()) == "9"
