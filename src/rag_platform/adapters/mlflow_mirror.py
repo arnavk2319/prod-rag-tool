@@ -56,6 +56,20 @@ def _get_or_create_model(c: Any) -> None:
             c.get_registered_model(MODEL_NAME)
 
 
+def _set_alias_idempotent(c: Any, alias: str, version: str) -> None:
+    """Point `alias` at `version`. A concurrent first write can lose on the alias primary key
+    (a duplicate-key error server side); that is fine when the alias already holds our version."""
+    try:
+        c.set_registered_model_alias(MODEL_NAME, alias, version)
+        return
+    except Exception as e:  # noqa: BLE001 - verify below before giving up
+        log.info("mlflow alias set conflicted: %s", type(e).__name__)
+    with contextlib.suppress(Exception):
+        if str(c.get_model_version_by_alias(MODEL_NAME, alias).version) == version:
+            return  # the other writer set the same target
+    c.set_registered_model_alias(MODEL_NAME, alias, version)  # a real failure raises here
+
+
 class MlflowRegistryMirror:
     def __init__(self, tracking_uri: str, timeout_s: float = 5.0) -> None:
         self._uri = tracking_uri
@@ -83,7 +97,7 @@ class MlflowRegistryMirror:
                 version = str(
                     c.create_model_version(MODEL_NAME, source=source, tags=tags_for(policy)).version
                 )
-            c.set_registered_model_alias(MODEL_NAME, "candidate", version)
+            _set_alias_idempotent(c, "candidate", version)
             return version
 
         try:
@@ -100,7 +114,7 @@ class MlflowRegistryMirror:
             if version is None:
                 c.delete_registered_model_alias(MODEL_NAME, alias)
             else:
-                c.set_registered_model_alias(MODEL_NAME, alias, version)
+                _set_alias_idempotent(c, alias, version)
 
         try:
             await self._run(work)
