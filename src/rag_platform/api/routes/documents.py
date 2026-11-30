@@ -72,7 +72,9 @@ def get_ingest_deps() -> IngestDeps:
     return IngestDeps(
         store=PostgresObjectStore(s.database_url),
         jobs=SqlJobStore(s.database_url),
-        queue=RedisJobQueue.from_url(s.redis_url, stream=ing.ingest_stream, group=ing.ingest_group),
+        queue=RedisJobQueue.from_url(
+            s.redis_url, stream=ing.ingest_stream, group=ing.ingest_group, socket_timeout_s=5.0
+        ),
         docs=SqlDocumentRepository(s.database_url),
         policies=SqlPolicyRepository(s.database_url),
     )

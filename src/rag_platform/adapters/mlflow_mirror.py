@@ -66,7 +66,7 @@ class MlflowRegistryMirror:
         try:
             return str(await self._run(work))
         except Exception as e:  # noqa: BLE001
-            log.warning("mlflow register failed: %s: %s", type(e).__name__, str(e)[:200])
+            log.warning("mlflow register failed: %s", type(e).__name__)
             return None
 
     async def _set_alias(self, alias: str, version: str | None) -> bool:
