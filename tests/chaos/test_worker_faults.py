@@ -102,7 +102,9 @@ async def test_worker_loop_survives_queue_down_with_exponential_backoff(
     with capture_logs() as logs:
         await asyncio.wait_for(_worker(queue, pipe).run(stop), timeout=5)
     assert naps == [1.0, 2.0, 4.0] and pipe.done == [_job().job_id]
-    assert "s3cret" not in repr(logs) and all(e["event"] == "ingest_worker_error" for e in logs)
+    assert "s3cret" not in repr(logs) and all(
+        e["event"] == "ingest_worker_error" and e["error_type"] == "ConnectionError" for e in logs
+    )
 
 
 async def test_worker_loop_keeps_running_after_a_pipeline_exception(
