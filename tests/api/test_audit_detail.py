@@ -75,3 +75,27 @@ async def test_detail_defaults_to_empty_when_row_has_none(
 ) -> None:
     r = await client.get("/v1/admin/audit", headers=bearer("auditor", TENANT_A))
     assert r.json()["items"][0]["detail"] == {}
+
+
+async def test_auditor_gets_entries_without_detail(
+    client: httpx.AsyncClient,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def list_page(conn: Any, *, limit: int, cursor: str | None) -> Any:
+        row = {
+            "audit_id": 9, "at": NOW, "actor": "u", "action": "x", "target": "t",
+            "hash": b"\x02", "detail": {"rebased_from": "v1"},
+        }  # fmt: skip
+        return [row], None
+
+    monkeypatch.setattr(sql_audit, "list_page", list_page)
+    a = await client.get("/v1/admin/audit", headers=bearer("auditor", TENANT_A))
+    assert a.status_code == 200
+    item = a.json()["items"][0]
+    assert item["detail"] == {} and item["seq"] == 9
+    d = await client.get("/v1/admin/audit", headers=bearer("admin", TENANT_A))
+    assert d.json()["items"][0]["detail"] == {"rebased_from": "v1"}
+    for role in ("viewer", "analyst"):
+        r = await client.get("/v1/admin/audit", headers=bearer(role, TENANT_A))
+        assert r.status_code == 403
+    assert (await client.get("/v1/admin/audit")).status_code == 401

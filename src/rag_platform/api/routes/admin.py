@@ -389,11 +389,12 @@ async def put_flag(key: str, body: FlagUpdate, ctx: Ctx) -> Flag:
 async def list_audit(ctx: Ctx, limit: Limit = 50, cursor: Cursor = None) -> AuditPage:
     """Newest first; a tenant sees only its own rows (RLS)."""
     rows, nxt = await sql_audit.list_page(ctx.conn, limit=limit, cursor=cursor)
+    is_admin = "admin" in ctx.principal.roles  # detail is admin only (ADR-0012)
     items = [
         AuditEntry(
             seq=r["audit_id"], at=r["at"], actor=r["actor"], action=r["action"],
             target=r["target"], hash=bytes(r["hash"]).hex(),
-            detail=redact_detail(r.get("detail")),
+            detail=redact_detail(r.get("detail")) if is_admin else {},
         )
         for r in rows
     ]  # fmt: skip

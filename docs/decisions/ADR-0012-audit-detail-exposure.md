@@ -1,10 +1,10 @@
 # ADR-0012 Expose audit `detail` in the audit API
-Status: proposed
+Status: accepted
 ## Context
 `GET /admin/audit` returns `AuditEntry` (seq, at, actor, action, target, hash) with cursor pagination (`limit`, `cursor`). Audit events carry a JSON `detail` (for example `rebased_from` on a rebased index version, `policy_id`) that is stored and hash-chained but not returned, so operators cannot see why a change happened. `detail` is free-form and could hold PII or secrets if a writer is careless.
 
 ## Decision
-1. **Authz:** `detail` is returned only on the existing admin-only audit route. Non-admin gets 403, unauthenticated 401 (unchanged dependency). No new route and no per-role field masking.
+1. **Authz:** the route stays admin or auditor (403 others, 401 anonymous, unchanged). **Decision note:** `detail` is returned only to the admin role; auditors get the entries with `detail == {}`. No new route.
 2. **Tenancy:** the listing keeps running under the caller's tenant RLS context, so tenant A admin never sees tenant B rows or detail. An integration test with `TEST_DATABASE_URL` proves it.
 3. **Redaction (on read, never on write):** the stored row and its hash stay untouched so chain verification is unaffected. A pure `redact_detail()` applies an allow-list of known keys (`rebased_from`, `policy_id`, `version`, `reason_code`, and similar scalars). Everything else is replaced by `"[redacted]"`. Any key matching `(?i)(secret|token|password|api[_-]?key|authorization|email|ssn)` is redacted, and string values matching the existing PII detectors are masked. Strings are cut at 256 chars, nesting at depth 2, and serialized detail at 2 KB, with `{"_truncated": true}` set on overflow. Detail is never written to logs, traces or metrics, and only the keys and size may be logged.
 4. **Response shape (additive):** `AuditEntry.detail: dict[str, JsonScalar | list | dict] = {}` is optional with default `{}`. Existing fields, ordering and cursor semantics are unchanged.

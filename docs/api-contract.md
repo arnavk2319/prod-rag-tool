@@ -33,7 +33,7 @@ Additive optional fields stay in `/v1`. Removals or semantic changes need `/v2`.
 Routes under `/v1/admin`, gated by `rbac.ROUTE_ROLES`: admin for commit, rollback, flags and system
 health; admin or auditor for the version list, the audit list and `audit:verify`.
 
-- `GET /v1/admin/audit` items carry an optional `detail` object (default `{}`), additive, so the API version is 1.1.0 (ADR-0012, ADR-0004). Same roles as before (admin or auditor; 403 others, 401 anonymous) and the same tenant RLS. It is redacted on read: allow-listed keys only, other keys and secret/PII-looking keys become `"[redacted]"`, PII in strings is masked, strings are cut at 256 chars, depth 2, 2 KB per entry (`_truncated: true` on overflow). The stored row and hash chain are unchanged. Detail is never logged or put in metrics.
+- `GET /v1/admin/audit` items carry an optional `detail` object (default `{}`), additive, so the API version is 1.1.0 (ADR-0012, ADR-0004). Same roles as before (admin or auditor; 403 others, 401 anonymous) and the same tenant RLS, but `detail` is returned only to admin; auditors get entries with `detail: {}` (ADR-0012). It is redacted on read: allow-listed keys only, other keys and secret/PII-looking keys become `"[redacted]"`, PII in strings is masked, strings are cut at 256 chars, depth 2, 2 KB per entry (`_truncated: true` on overflow). The stored row and hash chain are unchanged. Detail is never logged or put in metrics.
 - `GET /index/versions` lists versions newest first, with a `policy` summary (change kind and reason,
   embedder, chunker version, status, `policy_hash`, `mlflow_synced`) read from Postgres. `policy` is
   null for versions built before the policy gate. `policy` is an additive optional field.
