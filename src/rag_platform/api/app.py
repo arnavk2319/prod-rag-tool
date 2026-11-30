@@ -35,7 +35,7 @@ def create_app() -> FastAPI:
         redoc_url=None if prod else "/redoc",
         openapi_url=None if prod else "/openapi.json",
         title="rag-platform",
-        version="1.0.0",
+        version="1.1.0",
         separate_input_output_schemas=False,
         lifespan=lifespan,
     )

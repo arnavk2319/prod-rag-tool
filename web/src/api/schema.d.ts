@@ -527,6 +527,13 @@ export interface components {
              * Format: date-time
              */
             at: string;
+            /**
+             * Detail
+             * @default {}
+             */
+            detail?: {
+                [key: string]: unknown;
+            };
             /** Hash */
             hash: string;
             /** Seq */

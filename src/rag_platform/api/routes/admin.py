@@ -53,6 +53,7 @@ from rag_platform.domain.errors import (
 from rag_platform.domain.privileged_ops import OP_VERIFY, VERSION_RE
 from rag_platform.ingest_settings import get_ingest_settings
 from rag_platform.services import system_health
+from rag_platform.services.audit_detail_view import redact_detail
 from rag_platform.services.index_versions import GateFailed, StaleVersion
 from rag_platform.services.ingest.jobs import IngestJob
 from rag_platform.services.ingest.parsers import sniff
@@ -392,6 +393,7 @@ async def list_audit(ctx: Ctx, limit: Limit = 50, cursor: Cursor = None) -> Audi
         AuditEntry(
             seq=r["audit_id"], at=r["at"], actor=r["actor"], action=r["action"],
             target=r["target"], hash=bytes(r["hash"]).hex(),
+            detail=redact_detail(r.get("detail")),
         )
         for r in rows
     ]  # fmt: skip
