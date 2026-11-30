@@ -66,3 +66,29 @@ characters. Messages name the setting, never the value.
 Users live in the seed config (`InMemoryUserStore`), not a table; the `UserStore` protocol is the
 seam for a table-backed store. Tokens are not revocable before expiry (15 minutes) and there is
 no refresh token or login rate limit yet.
+
+## Known limits for the release candidate
+Accepted for the release candidate and stated plainly. Each has a mitigation and a follow-up.
+
+- **Seed accounts are the only identity store in prod.** `build_store` (auth/users.py) and
+  `get_user_store` (api/security.py) serve 10 in-memory accounts, including an admin in each
+  tenant, all sharing one `SEED_USER_PASSWORD`. Mitigation: the boot guard rejects an unset,
+  default or short password; set a unique strong value per deployment and rotate it on handover.
+  Follow-up: a table-backed `UserStore` with per-user credentials before any real-user launch.
+- **No JWT revocation.** A `jti` is issued but there is no revocation list. Mitigation: the 15
+  minute TTL bounds exposure. Follow-up: a Redis deny-list keyed by `jti`, plus refresh tokens.
+- **RLS is `ENABLE`, not `FORCE`, by design.** The `rag_owner` role reaches data only through
+  `dbadmin`; the app connects as `rag_app`, which is `NOBYPASSRLS`. Mitigation: keep the test
+  that asserts the app DSN is never the owner role. Follow-up: none planned unless the owner
+  role is ever used at runtime, then switch to `FORCE`.
+- **Owner DSN file permissions.** The file holding the owner DSN must be mode `0400` or `0600`
+  and readable only by the migration operator. Follow-up: add a startup or deploy check.
+- **No CORS or security headers in the app.** Set them at the ingress: `Strict-Transport-Security`,
+  `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` (or CSP
+  `frame-ancestors`), `Referrer-Policy`, `Permissions-Policy`, and an explicit CORS allow-list
+  (no wildcard origin with credentials). Follow-up: move into app middleware if there is no ingress.
+- **Upload 409 confirms content existence.** "Already uploaded by another user" reveals that
+  identical content exists in the caller's own tenant. Impact is low (same tenant only, no
+  cross-tenant signal). Follow-up: return the existing document id only if the caller may read it.
+- **Dependencies were not scanned in the audit.** Run `uv audit` or `pip-audit` before release
+  and record the result in the release notes.

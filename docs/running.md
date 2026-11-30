@@ -23,7 +23,7 @@
   with a hash embedder. No real model is called and the demo says so. Real-model generation needs the `llm` profile
   and the models; it was not measured here and no real-model result is claimed.
 - Credentials: seeded users `<role>-<tenant>` (`viewer`, `analyst`, `admin`, `auditor`; tenants `bank-a`, `bank-b`) use
-  `SEED_USER_PASSWORD` (see docs/auth.md); Grafana's admin password is `GRAFANA_ADMIN_PASSWORD` in `.env`.
+  `SEED_USER_PASSWORD` (see docs/auth.md, including its known limits); Grafana's admin password is `GRAFANA_ADMIN_PASSWORD` in `.env`.
 - Login brute-force guard (`/v1/auth/login`, per client IP and per username, lockout then `429` with `Retry-After`;
   halved thresholds while Redis is down). Variables and defaults: `LOGIN_MAX_FAILURES_USER=5`,
   `LOGIN_MAX_FAILURES_IP=20`, `LOGIN_FAILURE_WINDOW_S=300`, `LOGIN_LOCKOUT_S=300`.
