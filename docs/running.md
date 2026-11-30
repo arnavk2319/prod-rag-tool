@@ -46,3 +46,7 @@ pooled. `DB_POOL_MAX_SIZE` must be at least 2 (1 is unsupported: nested queries 
 Set `DB_POOL_ENABLED=false` to go back to one direct connection per call. Budget:
 `DB_POOL_MAX_SIZE x (API processes + workers)` must stay under Postgres `max_connections` minus the
 owner, MLflow and migration connections. A pool timeout is a 503 `dependency_unavailable` with `Retry-After`.
+
+## Request body cap
+
+The API refuses request bodies over the base64 size of `MAX_UPLOAD_BYTES` plus 64 KiB with 413, by declared `Content-Length` and by counting streamed bytes. Put a reverse proxy in front with the same or a lower body cap and read/idle timeouts: the API cap does not stop a slow-drip sender below the limit.
