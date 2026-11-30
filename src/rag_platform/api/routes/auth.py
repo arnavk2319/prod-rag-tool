@@ -3,8 +3,9 @@
 from importlib.metadata import PackageNotFoundError, version
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 
+from rag_platform.api.limits_deps import Limits
 from rag_platform.api.routes._common import spec
 from rag_platform.api.schemas import (
     ConfigResponse,
@@ -81,13 +82,19 @@ async def get_config(
 @router.post(
     "/auth/login", **spec("login", LoginResponse, summary="Exchange credentials", auth=False)
 )
-async def login(body: LoginRequest) -> LoginResponse:
+async def login(body: LoginRequest, request: Request, limits: Limits) -> LoginResponse:
+    # Unauthenticated, so brute force is bounded per client IP and per username (fail closed).
+    # The lockout check runs before the user store is read: unknown and known names look alike.
+    ip = request.client.host if request.client else "unknown"
+    await limits.check_login(ip, body.username)
     user = get_user_store().get_by_username(body.username)
     ok = verify_password(user.password_hash if user else None, body.password)
     if user is None or not ok:
+        await limits.record_login_failure(ip, body.username)
         raise Unauthenticated(
             "invalid credentials"
         )  # same answer for unknown user and bad password
+    await limits.clear_login_user(ip, body.username)
     token = issue_token(
         Principal(user.user_id, user.tenant_id, user.roles), get_settings().jwt_signing_key
     )

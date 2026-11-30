@@ -130,6 +130,10 @@ Generated from code and config, so it cannot drift from the repository.
 | `cache_ttl_s` | `300` |
 | `rate_limit_user_rpm` | `30` |
 | `rate_limit_tenant_rpm` | `300` |
+| `login_max_failures_user` | `5` |
+| `login_max_failures_ip` | `20` |
+| `login_failure_window_s` | `300` |
+| `login_lockout_s` | `300` |
 | `context_token_budget` | `4000` |
 | `rerank_min_score` | `0.0` |
 | `log_level` | `INFO` |
