@@ -35,6 +35,13 @@ class StubClient:
         if StubClient.fail == name or StubClient.fail == "*":
             raise RuntimeError("stub failure with secret")
 
+    def get_registered_model(self, name: str) -> None:
+        self._go("get_registered_model", name)
+
+    def search_model_versions(self, flt: str) -> list[Any]:
+        self._go("search_model_versions", flt)
+        return []
+
     def create_registered_model(self, name: str) -> None:
         self._go("create_registered_model", name)
 

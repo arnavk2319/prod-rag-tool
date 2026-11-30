@@ -24,6 +24,11 @@ def tags_for(p: PipelinePolicy) -> dict[str, str]:
     }
 
 
+def source_for(p: PipelinePolicy) -> str:
+    """A URI MLflow accepts as a model version source; it names the policy, nothing is stored."""
+    return f"mlflow-artifacts:/policy/{p.policy_id}"
+
+
 class MlflowRegistryMirror:
     def __init__(self, tracking_uri: str, timeout_s: float = 5.0) -> None:
         self._uri = tracking_uri
@@ -42,18 +47,26 @@ class MlflowRegistryMirror:
     async def register_candidate(self, policy: PipelinePolicy) -> str | None:
         def work() -> str:
             c = self._client()
-            with contextlib.suppress(Exception):  # already exists
-                c.create_registered_model(MODEL_NAME)
-            mv = c.create_model_version(
-                MODEL_NAME, source=f"policy:{policy.policy_id}", tags=tags_for(policy)
-            )
-            c.set_registered_model_alias(MODEL_NAME, "candidate", mv.version)
-            return str(mv.version)
+            try:
+                c.get_registered_model(MODEL_NAME)
+            except Exception:  # noqa: BLE001 - absent (or a race with another creator)
+                with contextlib.suppress(Exception):
+                    c.create_registered_model(MODEL_NAME)
+            source = source_for(policy)
+            existing = c.search_model_versions(f"name='{MODEL_NAME}' and source_path='{source}'")
+            if existing:  # retry of an earlier registration: reuse it, no duplicate version
+                version = str(existing[0].version)
+            else:
+                version = str(
+                    c.create_model_version(MODEL_NAME, source=source, tags=tags_for(policy)).version
+                )
+            c.set_registered_model_alias(MODEL_NAME, "candidate", version)
+            return version
 
         try:
             return str(await self._run(work))
         except Exception as e:  # noqa: BLE001
-            log.warning("mlflow register failed: %s", type(e).__name__)
+            log.warning("mlflow register failed: %s: %s", type(e).__name__, str(e)[:200])
             return None
 
     async def _set_alias(self, alias: str, version: str | None) -> bool:
