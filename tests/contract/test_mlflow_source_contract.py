@@ -106,3 +106,24 @@ async def test_real_server_accepts_registration_idempotently_and_survives_a_race
     monkeypatch.setattr(mlflow_mirror, "MODEL_NAME", f"rag-index-policy-race-{os.getpid()}")
     a, b = await asyncio.gather(m.register_candidate(p), m.register_candidate(p))
     assert a is not None and b is not None
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not LIVE, reason="set MLFLOW_CONTRACT_URI to a throwaway MLflow server")
+async def test_real_server_concurrent_first_alias_writes_all_succeed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Many writers set the same alias on a fresh model at once (R3-7): none may fail."""
+    monkeypatch.setattr(mlflow_mirror, "MODEL_NAME", f"rag-index-policy-alias-{os.getpid()}")
+    m = MlflowRegistryMirror(LIVE or "", timeout_s=60)
+    p = policy(f"p-alias-{os.getpid()}")
+    version = await m.register_candidate(p)
+    assert version is not None
+    mirrors = [MlflowRegistryMirror(LIVE or "", timeout_s=60) for _ in range(8)]
+    done = await asyncio.gather(
+        *[
+            x.promote_champion(p.model_copy(update={"mlflow_model_version": version}))
+            for x in mirrors
+        ]
+    )
+    assert all(done)

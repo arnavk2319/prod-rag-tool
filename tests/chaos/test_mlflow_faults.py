@@ -68,3 +68,23 @@ async def test_answers_are_served_while_the_registry_pointer_lookup_fails() -> N
     svc._pointers = PointerCache(dead)  # noqa: SLF001
     r = await ask(svc)
     assert r.outcome == "answered" and r.versions.served_model == "a"
+
+
+async def test_alias_duplicate_key_race_is_idempotent(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two writers set the same alias on a fresh model: the loser gets a duplicate-key error."""
+
+    class Client:
+        aliases: dict[str, str] = {}
+
+        def set_registered_model_alias(self, name: str, alias: str, version: str) -> None:
+            self.aliases[alias] = version  # the other writer won with the same target
+            raise RuntimeError("duplicate key value violates registered_model_alias_pk")
+
+        def get_model_version_by_alias(self, name: str, alias: str) -> Any:
+            return type("V", (), {"version": self.aliases[alias]})()
+
+    m = MlflowRegistryMirror("http://mlflow.invalid:5000", timeout_s=1.0)
+    monkeypatch.setattr(m, "_client", Client)
+    p = make_policy().model_copy(update={"mlflow_model_version": "7"})
+    assert await m.promote_champion(p) is True
+    assert Client.aliases == {"champion": "7"}
