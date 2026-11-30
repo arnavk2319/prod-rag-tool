@@ -23,7 +23,8 @@ Conn = psycopg.AsyncConnection[dict[str, Any]]
 
 _APPEND: LiteralString = "SELECT audit_append(%s, %s, %s, %s, %s, %s) AS id"
 _LIST: LiteralString = (
-    "SELECT audit_id, at, actor, action, coalesce(target, '') AS target, hash FROM audit_log "
+    "SELECT audit_id, at, actor, action, coalesce(target, '') AS target, hash, detail "
+    "FROM audit_log "
     "WHERE (%s::bigint IS NULL OR audit_id < %s::bigint) ORDER BY audit_id DESC LIMIT %s"
 )
 # Recomputes each row's hash from its predecessor with the audit_append formula. A row is bad

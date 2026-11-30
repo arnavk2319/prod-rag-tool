@@ -118,3 +118,19 @@ def test_kill_switch_flag_lives_in_postgres(dsn: str) -> None:
 
     assert asyncio.run(go()) == [True, False]
     assert q(dsn, "SELECT value FROM control_flags WHERE flag = 'generation_enabled'") == [(False,)]
+
+
+def test_audit_detail_listing_is_tenant_scoped_and_chain_still_verifies(dsn: str) -> None:  # noqa: F811
+    """T-050: list_page under tenant A's RLS returns A's detail only; the chain is unchanged."""
+
+    async def go() -> list[dict[str, object]]:
+        for t, n in (("bank-a", 1), ("bank-b", 2)):
+            await _append(dsn, t, n)
+        async with tx(dsn, tenant_id="bank-a") as c:
+            rows, _ = await sql_audit.list_page(c, limit=50, cursor=None)
+        return rows
+
+    rows = asyncio.run(go())
+    assert rows and all(r["detail"] == {"n": 1} for r in rows if r["target"] == "k1")
+    assert all(r["target"] != "k2" for r in rows)
+    assert asyncio.run(sql_audit.verify_chain(dsn))[1] is None
