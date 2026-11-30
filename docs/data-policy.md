@@ -1,0 +1,84 @@
+# Data policy
+
+## Data in this repository
+
+Synthetic only. The corpus, golden questions and seeded PII are generated test data. No real personal data is
+ingested, used for evals or committed. Do not load real data into this system without the changes listed under
+"Not covered".
+
+## PII before indexing
+
+Text is normalised (NFKC, zero-width and soft-hyphen characters removed) and then redacted with typed placeholders,
+before chunking and embedding. Classes (`src/rag_platform/services/ingest/redaction.py`): `[CARD]` (Luhn-checked),
+`[ACCOUNT]`, `[SIN]`, `[EMAIL]`, `[PHONE]`. Citation spans refer to the stored, redacted text. Details and accepted
+risks: [ingest-safety.md](ingest-safety.md).
+
+Not redacted: personal names, and a bare nine-digit SIN with no keyword. Whitespace-split values can slip through.
+
+## Quarantine and rejection
+
+A document that is not safe to index is quarantined (needs a human) or rejected, with a reason code: scanned or
+garbled text, suspected prompt injection, too much PII, encrypted PDF; or unreadable, too large, wrong type,
+duplicate, over resource limits. Listing, releasing or deleting quarantined documents is not implemented in the API yet (those routes return 501). The table of codes is in [ingest-safety.md](ingest-safety.md). Quarantined
+documents are not indexed. Tests: `tests/unit/test_quarantine.py`, `tests/redteam/test_indirect_injection.py`,
+`tests/redteam/test_pii.py::test_ingest_redacts_seeded_pii_before_indexing`.
+
+## Versions and retention
+
+Every chunk carries the index version it was built in. A live alias points at one version. A new version goes live
+only through the commit gate; rollback repoints the alias at the parent version ([api-contract.md](api-contract.md)).
+Retention keeps the last 3 versions and always the alias target and its previous (parent) version (`KEEP_VERSIONS` in
+`src/rag_platform/services/index_versions.py`); older versions are dropped, in-flight versions are left alone, and rejected or failed versions are dropped at once regardless of the keep window.
+Dropping a partition needs table ownership, so it runs in the `dbadmin` service
+([ADR-0010](decisions/ADR-0010-privileged-db-work-via-worker.md)). Tests:
+`tests/integration/test_rollback.py::test_retention_keeps_last_three_and_alias_target`,
+`tests/integration/test_rollback.py::test_retention_never_drops_alias_target_after_rollbacks`,
+`tests/integration/test_version_gate_edge.py::test_retention_counts`.
+
+## Delete and re-index
+
+The REST route `DELETE /v1/documents/{id}` is a stub that returns 501 (not implemented); it is only role-gated.
+The behaviour exists as the pipeline operation `IngestPipeline.delete_document`, with no HTTP endpoint yet:
+
+1. `delete_document` marks the document `retired` and removes its raw stored object.
+2. A re-index builds a new version from the remaining documents. The deleted document has zero chunks in it.
+3. The new version goes live through the commit gate. Older versions that still hold the text age out under the
+   retention rule above, so deleted text can remain in a retained older version until it is dropped.
+
+Test (calls the pipeline method, not the route): `tests/integration/test_delete_reindex.py::test_deleted_doc_has_zero_chunks_in_next_version_and_raw_removed`.
+Re-uploading after a delete reactivates the document in a new version
+(`test_reupload_after_delete_and_reindex_is_searchable_in_a_new_version` in `tests/integration/test_ingest_edge.py`).
+
+## Logs and traces
+
+Logs carry ids, counts, error classes and flag values, not question text, passage text, prompts, model output, DSNs
+or passwords. A request trace stores ids and scores, and lists retrieved chunk ids only when the caller's labels
+allow them. Tests that plant sentinel text and assert it never reaches logs: `tests/unit/test_log_redaction.py`,
+`tests/unit/test_ingest_adversarial.py::test_logs_never_contain_document_text`,
+`tests/unit/test_llm_wrapper.py::test_logs_have_no_prompt_text`,
+`tests/integration/test_request_trace_adversarial.py::test_sentinels_in_question_history_passage_answer_never_leak`,
+`tests/chaos/test_llm_faults.py::test_failure_logs_carry_no_question_or_document_text`. The demo-path log and metrics scan is `tests/security/test_log_scan.py` (`test_demo_path_logs_and_metrics_are_clean`,
+`test_container_log_fixtures_are_clean`): it plants seeded PII, sentinel question and answer text and JWTs and
+asserts none reach logs or `/metrics`. Other coverage is per component, as listed.
+
+## Tenant isolation
+
+- Every retrieval statement filters by tenant and by the caller's ACL labels inside the query, not after it
+  ([ai-design.md](ai-design.md)).
+- Row-level security is enabled (not forced) by migrations 0001, 0002 and 0004 with a `tenant_isolation` policy on `tenant_id`; the catalogue test covers every tenant table:
+  `tests/integration/test_rls_all_tenant_tables.py`. An unset or empty tenant setting returns nothing
+  (`tests/integration/test_migration_0001_security.py::test_unset_or_empty_tenant_returns_nothing`).
+- Migration 0006 adds `CHECK (tenant_id <> '')` to tenant tables, so a row cannot be written with an empty tenant;
+  `tests/integration/test_migration_0006.py::test_empty_tenant_refused_and_constraint_validated`.
+- Tenant context is transaction-local on pooled connections ([ADR-0011](decisions/ADR-0011-connection-pooling-and-tenant-context.md)).
+- RLS is enabled, not forced: the table owner bypasses it, which is why the owner credential lives only in
+  `dbadmin` ([ai-design.md](ai-design.md), [threat-model.md](threat-model.md), T-37).
+
+## Not covered
+
+- API operator actions that are 501 stubs: document delete, quarantine list, release and delete, stage index version, chat rename and delete. Quarantined documents cannot yet be released or deleted through the API.
+- Real personal data: person-name redaction, data subject requests, regional residency, encryption at rest.
+- Deleting text from retained older index versions before they age out, from backups, or from the answer cache.
+- A per-tenant platform admin: versions, the alias and flags are global ([api-contract.md](api-contract.md)).
+- The audit log is hash chained but has no external anchor.
+- Cross-tenant tests use synthetic tenants on one node.
