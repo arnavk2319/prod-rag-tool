@@ -6,8 +6,11 @@ server when MLFLOW_CONTRACT_URI is set (a throwaway container, never a shared on
 """
 
 import asyncio
+import contextlib
 import os
+import socket
 import threading
+import time
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlparse
@@ -106,6 +109,105 @@ async def test_real_server_accepts_registration_idempotently_and_survives_a_race
     monkeypatch.setattr(mlflow_mirror, "MODEL_NAME", f"rag-index-policy-race-{os.getpid()}")
     a, b = await asyncio.gather(m.register_candidate(p), m.register_candidate(p))
     assert a is not None and b is not None
+
+
+class StallingProxy:
+    """TCP forwarder that holds every connection until `release` is set, then pipes through."""
+
+    def __init__(self, upstream: tuple[str, int]) -> None:
+        self.upstream = upstream
+        self.release = threading.Event()
+        self.srv = socket.create_server(("127.0.0.1", 0))
+        self.port = self.srv.getsockname()[1]
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def _accept(self) -> None:
+        while True:
+            try:
+                conn, _ = self.srv.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._serve, args=(conn,), daemon=True).start()
+
+    def _serve(self, conn: socket.socket) -> None:
+        self.release.wait()
+        up = socket.create_connection(self.upstream)
+
+        def pipe(a: socket.socket, b: socket.socket) -> None:
+            try:
+                while data := a.recv(65536):
+                    b.sendall(data)
+            except OSError:
+                pass
+            finally:
+                for x in (a, b):
+                    with contextlib.suppress(OSError):
+                        x.shutdown(socket.SHUT_RDWR)
+
+        threading.Thread(target=pipe, args=(up, conn), daemon=True).start()
+        pipe(conn, up)
+
+    def close(self) -> None:
+        self.release.set()
+        self.srv.close()
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not LIVE, reason="set MLFLOW_CONTRACT_URI to a throwaway MLflow server")
+async def test_real_server_slow_then_recovered_registers_on_retry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """R3-2: the first call stalls past the timeout; a later attempt succeeds, no duplicate."""
+    u = urlparse(LIVE or "")
+    proxy = StallingProxy((u.hostname or "127.0.0.1", u.port or 80))
+    monkeypatch.setattr(mlflow_mirror, "RETRY_BASE_S", 0.2)
+    monkeypatch.setattr(mlflow_mirror, "MODEL_NAME", f"rag-index-policy-slow-{os.getpid()}")
+    try:
+        warm = MlflowRegistryMirror(LIVE or "", timeout_s=60)
+        assert await warm.register_candidate(policy(f"p-warm-{os.getpid()}")) is not None
+        threading.Timer(4.0, proxy.release.set).start()  # stalls past the first timeout
+        m = MlflowRegistryMirror(f"http://127.0.0.1:{proxy.port}", timeout_s=3, attempts=8)
+        p = policy(f"p-slow-{os.getpid()}")
+        t0 = time.monotonic()
+        version = await m.register_candidate(p)
+        assert version is not None, "the retry did not recover"
+        assert time.monotonic() - t0 > 3  # the first attempt really timed out
+        direct = MlflowRegistryMirror(LIVE or "", timeout_s=30)
+        assert await direct.register_candidate(p) == version  # still exactly one version
+    finally:
+        proxy.close()
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not LIVE, reason="set MLFLOW_CONTRACT_URI to a throwaway MLflow server")
+async def test_real_server_unsynced_version_becomes_synced_after_a_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """R3-2 end to end: a committed version stays unsynced while the server stalls, then the
+    re-sync pass (the worker's outbox runner) marks it synced once the server answers."""
+    from rag_platform.services.policy_gate import sync_pending
+    from tests.unit.test_policy_gate import OK, make
+
+    u = urlparse(LIVE or "")
+    proxy = StallingProxy((u.hostname or "127.0.0.1", u.port or 80))
+    monkeypatch.setattr(mlflow_mirror, "RETRY_BASE_S", 0.1)
+    monkeypatch.setattr(mlflow_mirror, "MODEL_NAME", f"rag-index-policy-sync-{os.getpid()}")
+    gate, repo, _, _ = make()
+    stalled = MlflowRegistryMirror(f"http://127.0.0.1:{proxy.port}", timeout_s=1, attempts=1)
+    monkeypatch.setattr(gate, "_mirror", stalled)
+    try:
+        p = await gate.declare(draft(), declared_by="t")
+        await gate.verify(p.policy_id, OK)
+        await gate.mark_indexed(p.policy_id)
+        await gate.mark_committed(p.policy_id)  # mirror call times out
+        assert [r.policy_id for r in await repo.list_unsynced(10)] == [p.policy_id]
+        assert await sync_pending(repo, stalled, 10) == 0  # still stalled
+        proxy.release.set()
+        healthy = MlflowRegistryMirror(f"http://127.0.0.1:{proxy.port}", timeout_s=60)
+        assert await sync_pending(repo, healthy, 10) == 1
+        assert await repo.list_unsynced(10) == []
+    finally:
+        proxy.close()
 
 
 @pytest.mark.integration
