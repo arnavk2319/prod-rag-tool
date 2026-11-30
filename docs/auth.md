@@ -12,8 +12,12 @@ the shared error envelope. Unknown user and wrong password give the same 401. Pa
 Argon2id. The signing key is `JWT_SIGNING_KEY`.
 
 Seeded users (`users.py`): for each of `bank-a`, `bank-b`: `viewer-<tenant>`, `viewer2-<tenant>`,
-`analyst-<tenant>`, `admin-<tenant>`, `auditor-<tenant>`. The password is `SEED_USER_PASSWORD` for
-all of them (never in source; a dev placeholder applies only when `APP_ENV` is not `prod`).
+`analyst-<tenant>`, `admin-<tenant>`, `auditor-<tenant>`. The password is the value of the
+`SEED_USER_PASSWORD` environment variable, the same for all of them. It is not written to `.env.example`. If the
+variable is unset and `APP_ENV` is not `prod`, the API (`auth/users.py`) and `scripts/demo.py` fall back to the
+public dev-only placeholder `change-me-dev-only`; with `APP_ENV=prod` the app refuses to start unless a real value of
+at least 12 characters is set. To choose your own, export it (or add `SEED_USER_PASSWORD=...` to your local `.env`)
+before `make up`, and use the same value for `make demo` and for manual logins.
 `make seed` writes `role_labels` (run as the owner role: `SEED_DATABASE_URL`).
 
 ## Roles and labels
@@ -65,7 +69,7 @@ characters. Messages name the setting, never the value.
 ## Limits (by design, for now)
 Users live in the seed config (`InMemoryUserStore`), not a table; the `UserStore` protocol is the
 seam for a table-backed store. Tokens are not revocable before expiry (15 minutes) and there is
-no refresh token or login rate limit yet.
+no refresh token. `POST /v1/auth/login` is rate limited per client IP and per username (see docs/running.md).
 
 ## Known limits for the release candidate
 Accepted for the release candidate and stated plainly. Each has a mitigation and a follow-up.

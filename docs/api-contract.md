@@ -21,10 +21,10 @@ Additive optional fields stay in `/v1`. Removals or semantic changes need `/v2`.
 
 - Errors: `{error:{code,message,request_id,details?}}`; `429` carries an integer `Retry-After` header.
 - `POST /auth/login` is unauthenticated but rate limited per client IP and per username: repeated failures lock the IP or the username and answer `429 rate_limited` with `Retry-After` (a 429 for unknown and known usernames alike; a wrong password or unknown user is the same `401`).
-- Headers: `Authorization: Bearer` on authenticated routes, `X-Request-ID` accepted and echoed, `Idempotency-Key` (optional) on `create_document`, `create_chat`, `create_message`. Idempotency and `Authorization` are declared in the contract but not yet enforced; stubs answer 501 without credentials.
+- Headers: `Authorization: Bearer` on authenticated routes, `X-Request-ID` accepted and echoed, `Idempotency-Key` (optional) on `create_document`, `create_chat`, `create_message`. `Idempotency-Key` replay on `create_message` and `Authorization` are enforced.
 - Lists: `limit` (default 50, max 200) and `cursor`; response `{items, next_cursor}`.
 - Request body cap: a body over the base64 size of the max upload (`MAX_UPLOAD_BYTES`, default 20 MiB) plus 64 KiB is refused `413 payload_too_large` (`file_too_large`) before it is parsed. A declared `Content-Length` is checked first; a chunked body is counted as it streams. A `content_base64` field over its `maxLength` (the same base64 bound) is also 413, not 422. The error body never echoes request content. Keep a reverse proxy cap at or below the same size.
-- `DELETE /v1/chats/{id}` is implemented (owner only, `{id, status: "deleted"}`, 404 for other user, other tenant, unknown and already deleted). `PATCH /v1/chats/{id}` is implemented (owner only, same 404 body as delete; the title is trimmed and must be 1 to 200 characters without control, zero-width, bidi or line-separator characters, else 422 `validation_failed`; renaming to the same title is fine; a chat never renamed shows "New chat"; titles are plain text and must be rendered as text). Until real handlers exist, the remaining stubs (the admin quarantine, stage and registry routes) return `501` with the error envelope (`internal_error`, "not implemented").
+- `DELETE /v1/chats/{id}` is implemented (owner only, `{id, status: "deleted"}`, 404 for other user, other tenant, unknown and already deleted). `PATCH /v1/chats/{id}` is implemented (owner only, same 404 body as delete; the title is trimmed and must be 1 to 200 characters without control, zero-width, bidi or line-separator characters, else 422 `validation_failed`; renaming to the same title is fine; a chat never renamed shows "New chat"; titles are plain text and must be rendered as text). The admin quarantine, stage and registry routes are implemented.
 - `DELETE /v1/documents/{id}` is implemented (admin only, `{id, status: "deleted"}`). It retires the document, removes its raw object and writes an audit row (`admin.document.delete`, id only) in one transaction. 404 for another tenant, no label access, unknown, pending upload and already deleted (one body, no existence oracle); 403 for non-admins. Retrieval stops returning the document at once (a `retired` condition inside the retrieval SQL, by document status and not by index version, so a rollback to an older version still hides it, and a cached answer citing it is a miss). Retained older index versions keep the chunk text until retention drops them ([data-policy.md](data-policy.md)). No schema or status-code change.
 - `versions` on a message carries `index_version`, `embedding_model`, `prompt_version` and the optional `policy_hash` (pipeline policy of the serving index version, ADR-0006; absent for versions built before the policy gate).
 
@@ -44,7 +44,7 @@ health; admin or auditor for the version list, the audit list and `audit:verify`
   Unknown key 404, wrong value type 422. The chat path reads it with `sql_flags.generation_enabled`.
 - `GET /audit` lists the caller's tenant rows (RLS). `POST /audit:verify` recomputes the whole
   cross-tenant chain in the `dbadmin` service (the API holds no owner credential, ADR-0010; 503 with `Retry-After` when it is down, 504 on no reply) and returns only
-  `ok`, `checked` and `first_bad_seq`. CLI: `uv run rag-audit verify` (exit 0 intact, 1 broken).
+  `ok`, `checked` and `first_bad_seq`. CLI: `uv run rag-audit verify` (exit 0 intact, 1 broken, 2 unusable). It reads `DATABASE_ADMIN_URL` (an owner DSN) from the environment, not the `_FILE` secret variable, so it is meant for the operator host; inside the `dbadmin` container use `POST /audit:verify` instead.
 - `GET /system/health` returns one entry per service: api, postgres, redis, worker, mlflow,
   prometheus, grafana, ollama. `ServiceStatus` gained `not_started` (additive): the host does not
   resolve, so its compose profile is not up. Links use `PUBLIC_BASE_URL` plus the `*_PORT` env var.
@@ -98,7 +98,9 @@ so the UI client and fixtures are unchanged. No new table or column.
   chunk id, parent id and quote span), `versions`, `served_model`, `cache` (always `bypass` until
   a cache exists) and `trace_id` (the request id). For `evidence_only` the content is the banner
   plus the top passages and the citations point at them.
-- Input guard rejections use the error envelope: too long is 413 `payload_too_large`, empty or
+- Input guard rejections use the error envelope: too long is 413 `payload_too_large` (a question over
+  `GUARD_MAX_INPUT_CHARS`, default 2000, up to the 8000-character schema limit; above 8000 the request schema
+  (`MessageCreate.content` `maxLength`) rejects first with 422 `validation_failed`), empty or
   control characters 422 `validation_failed`. Nothing is stored for a rejected question (the trace
   row still is, with outcome `rejected`).
 - Kill switch: the route reads `control_flags.generation_enabled` (Postgres, `sql_flags`) on every
@@ -134,8 +136,7 @@ so the UI client and fixtures are unchanged. No new table or column.
   `build_reranker`: fastembed cross-encoder when `EMBEDDING_BACKEND=fastembed`, else the offline
   `LexicalReranker`), the LLM client from `config/models.yaml` (`LLM_MOCK=true` for the mock) and
   the Postgres trace writer. Tests replace `get_generation_service`.
-- Not in this ticket: `Idempotency-Key` replay on `create_message` (the header is declared, not
-  enforced), per-user rate limits and the answer cache.
+- Added after this ticket: `Idempotency-Key` replay on `create_message`, per-user rate limits and the answer cache.
 
 ## Privileged operations (ADR-0010)
 Four owner-only steps run in the `dbadmin` service, never in the API: the commit gate's cross-tenant count, version
