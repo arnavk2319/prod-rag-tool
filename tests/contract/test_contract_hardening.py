@@ -27,7 +27,7 @@ REAL_OPS = {
     "list_index_versions", "commit_index_version", "rollback_index_version",
     "get_flag", "put_flag", "list_audit", "verify_audit", "get_system_health",
     "create_message", "list_traces", "get_chunk", "get_config",
-    "get_registry_pointers", "put_registry_pointers",
+    "get_registry_pointers", "put_registry_pointers", "delete_chat",
 }  # fmt: skip
 STUB_OPS = [
     (m, p, o)

@@ -47,6 +47,15 @@ async def get_session(conn: Conn, tenant_id: str, user_id: str, session_id: str)
     return await cur.fetchone()
 
 
+async def delete_session(conn: Conn, tenant_id: str, user_id: str, session_id: str) -> bool:
+    """Delete the caller's own chat; its messages go with it (FK cascade). Traces are kept."""
+    cur = await conn.execute(
+        "DELETE FROM chat_sessions WHERE session_id = %s AND tenant_id = %s AND user_id = %s",
+        (session_id, tenant_id, user_id),
+    )
+    return cur.rowcount == 1
+
+
 # The stored key is tenant-scoped (`row_key`); callers see the id they supplied (`llm.trace_id`),
 # falling back to the stored key for rows written before that (the computed column wins).
 _TRACE_COLS = "t.*, t.trace_id AS row_key, coalesce(t.llm->>'trace_id', t.trace_id) AS trace_id"
