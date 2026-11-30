@@ -14,6 +14,7 @@ this module never touches `index_alias` or any earlier version.
 No document text is logged; only ids, counts and reason codes.
 """
 
+import asyncio
 import uuid
 from collections import defaultdict
 from collections.abc import Awaitable, Callable, Sequence
@@ -24,7 +25,13 @@ from typing import Protocol
 import structlog
 
 from rag_platform.domain.documents import DocRow, DocStatus, Document, Outcome
-from rag_platform.domain.errors import Conflict, NotFound, ValidationFailed
+from rag_platform.domain.errors import (
+    Conflict,
+    NotFound,
+    UpstreamTimeout,
+    UpstreamUnavailable,
+    ValidationFailed,
+)
 from rag_platform.domain.policy import (
     REBUILD_KINDS,
     ChangeKind,
@@ -108,6 +115,8 @@ class PipelineConfig:
     generator_chain_ref: str = "none"
     sizes: Sizes | None = None
     actor: str = "ingest-worker"
+    transient_retries: int = 3  # extra tries after an UpstreamUnavailable/Timeout (bounded)
+    transient_backoff_s: float = 1.0  # doubles per retry
 
 
 class BatchedEmbedder:
@@ -179,13 +188,29 @@ class IngestPipeline:
             return status
         await self._jobs.set_status(job.tenant_id, job.job_id, JobStatus.RUNNING)
         try:
-            final, error = await self._run(job)
+            final, error = await self._run_with_retry(job)
         except Exception as e:  # noqa: BLE001 - recorded, never raised into the worker loop
             final, error = JobStatus.FAILED, type(e).__name__
             _log.warning("ingest_job_failed", job_id=job.job_id, error=error)
         await self._jobs.set_status(job.tenant_id, job.job_id, final, error=error)
         _log.info("ingest_job_finished", job_id=job.job_id, status=final, reason=error)
         return final
+
+    async def _run_with_retry(self, job: IngestJob) -> tuple[str, str | None]:
+        """Re-run after a transient upstream error (the job is idempotent), then give up."""
+        for attempt in range(self._cfg.transient_retries + 1):
+            try:
+                return await self._run(job)
+            except (UpstreamUnavailable, UpstreamTimeout) as e:
+                if attempt >= self._cfg.transient_retries:
+                    raise
+                delay = self._cfg.transient_backoff_s * 2**attempt
+                _log.warning(
+                    "ingest_job_retry", job_id=job.job_id, attempt=attempt + 1,
+                    error=type(e).__name__, delay_s=delay,
+                )  # fmt: skip
+                await asyncio.sleep(delay)
+        raise AssertionError("unreachable")  # pragma: no cover
 
     async def delete_document(self, tenant_id: str, doc_id: str) -> None:
         """Retire the document and remove its raw object. The next `reindex` omits it."""

@@ -4,19 +4,25 @@ pipeline, fake queue); the `integration` group uses the real pipeline on a throw
 import asyncio
 from typing import Any
 
+import psycopg
 import pytest
 from ingest_helpers import (  # type: ignore[import-not-found]
+    LABELS,
     CountingEmbedder,
     SimulatedKill,
     make_stack,
     q,
     text_for,
 )
+from psycopg.rows import dict_row
 from structlog.testing import capture_logs
 
 from rag_platform.adapters.fake_job_queue import FakeJobQueue
 from rag_platform.adapters.policy_fakes import FakeRegistryMirror
+from rag_platform.adapters.sql_upload_access import list_documents
+from rag_platform.domain.errors import UpstreamUnavailable
 from rag_platform.services.ingest.jobs import IngestJob, job_id_for
+from rag_platform.services.ingest.pipeline import PipelineConfig
 from rag_platform.worker.ingest_worker import IngestWorker
 
 SHA = "c" * 64
@@ -203,3 +209,57 @@ async def test_mlflow_down_does_not_fail_ingest(dsn: str, monkeypatch: pytest.Mo
     await s.upload("a.txt", text_for("alpha"))
     assert await s.worker.run_once() is True
     assert q(dsn, "SELECT status FROM ingest_jobs")[0][0] == "done"
+
+
+class _Transient(CountingEmbedder):
+    """Raises UpstreamUnavailable on the first `fail` calls, then embeds normally."""
+
+    def __init__(self, fail: int) -> None:
+        super().__init__()
+        self.left = fail
+
+    async def embed(self, texts: Any) -> Any:
+        if self.left > 0:
+            self.left -= 1
+            raise UpstreamUnavailable("redis unavailable")
+        return await super().embed(texts)
+
+
+def _cfg(retries: int = 3) -> PipelineConfig:
+    return PipelineConfig(embed_batch_size=2, transient_retries=retries, transient_backoff_s=0.0)
+
+
+async def _listed(dsn: str) -> list[str]:
+    async with await psycopg.AsyncConnection.connect(dsn, row_factory=dict_row) as c:
+        rows = await list_documents(
+            c, "t1", "u", sorted(LABELS), admin=True, status=None, after=None, limit=10
+        )
+    return [r["status"] for r in rows]
+
+
+@pytest.mark.integration
+@db
+async def test_transient_upstream_error_is_retried_and_the_job_completes(dsn: str) -> None:
+    s = make_stack(dsn, _Transient(2), _cfg())
+    await s.upload("a.txt", text_for("alpha"))
+    with capture_logs() as logs:
+        assert await s.worker.run_once() is True
+    assert q(dsn, "SELECT status, error FROM ingest_jobs")[0] == ("done", None)
+    assert [x["event"] for x in logs].count("ingest_job_retry") == 2
+
+
+@pytest.mark.integration
+@db
+async def test_exhausted_retries_mark_the_document_failed_and_reupload_recovers(dsn: str) -> None:
+    emb = _Transient(99)
+    s = make_stack(dsn, emb, _cfg(retries=2))
+    await s.upload("a.txt", text_for("alpha"))
+    assert await s.worker.run_once() is True
+    assert q(dsn, "SELECT status, error FROM ingest_jobs")[0] == ("failed", "UpstreamUnavailable")
+    assert await _listed(dsn) == ["failed"]  # was `indexing` forever
+    emb.left = 0  # the upstream is back; the same bytes are accepted again
+    again = await s.upload("a.txt", text_for("alpha"))
+    assert again.duplicate is False
+    assert await s.worker.run_once() is True
+    assert q(dsn, "SELECT status FROM ingest_jobs")[0][0] == "done"
+    assert await _listed(dsn) == ["indexing"]  # staged, awaiting the admin commit
