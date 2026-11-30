@@ -21,7 +21,7 @@ Additive optional fields stay in `/v1`. Removals or semantic changes need `/v2`.
 
 - Errors: `{error:{code,message,request_id,details?}}`; `429` carries an integer `Retry-After` header.
 - `POST /auth/login` is unauthenticated but rate limited per client IP and per username: repeated failures lock the IP or the username and answer `429 rate_limited` with `Retry-After` (a 429 for unknown and known usernames alike; a wrong password or unknown user is the same `401`).
-- Headers: `Authorization: Bearer` on authenticated routes, `X-Request-ID` accepted and echoed, `Idempotency-Key` (optional) on `create_document`, `create_chat`, `create_message`. Idempotency and `Authorization` are declared in the contract but not yet enforced; stubs answer 501 without credentials.
+- Headers: `Authorization: Bearer` on authenticated routes, `X-Request-ID` accepted and echoed, `Idempotency-Key` (optional) on `create_document`, `create_chat`, `create_message`. `Idempotency-Key` replays for 24 hours on `create_chat`, `create_document` and `create_message`.
 - Lists: `limit` (default 50, max 200) and `cursor`; response `{items, next_cursor}`.
 - Request body cap: a body over the base64 size of the max upload (`MAX_UPLOAD_BYTES`, default 20 MiB) plus 64 KiB is refused `413 payload_too_large` (`file_too_large`) before it is parsed. A declared `Content-Length` is checked first; a chunked body is counted as it streams. A `content_base64` field over its `maxLength` (the same base64 bound) is also 413, not 422. The error body never echoes request content. Keep a reverse proxy cap at or below the same size.
 - `DELETE /v1/chats/{id}` is implemented (owner only, `{id, status: "deleted"}`, 404 for other user, other tenant, unknown and already deleted). `PATCH /v1/chats/{id}` is implemented (owner only, same 404 body as delete; the title is trimmed and must be 1 to 200 characters without control, zero-width, bidi or line-separator characters, else 422 `validation_failed`; renaming to the same title is fine; a chat never renamed shows "New chat"; titles are plain text and must be rendered as text). Until real handlers exist, the remaining stubs (the admin quarantine, stage and registry routes) return `501` with the error envelope (`internal_error`, "not implemented").
@@ -95,9 +95,22 @@ so the UI client and fixtures are unchanged. No new table or column.
   verify). Answer status is `answered`, `abstained` (weak evidence, no model call) or
   `evidence_only` (the kill switch, below). A fake-extractive fallback is `answered` with
   `served_model: "fake-extractive"`. The response carries the citations (one per claim, with the
-  chunk id, parent id and quote span), `versions`, `served_model`, `cache` (always `bypass` until
-  a cache exists) and `trace_id` (the request id). For `evidence_only` the content is the banner
+  chunk id, parent id and quote span), `versions`, `served_model`, `cache` and `trace_id` (the request id). For `evidence_only` the content is the banner
   plus the top passages and the citations point at them.
+- `cache` is `hit` (the stored answer of an identical first question, same tenant, roles, labels,
+  index version, prompt and chain version, within `CACHE_TTL_S`, default 300; a new message id and
+  trace, and a hit citing a deleted document is a miss), `miss` (the cache was consulted and the
+  question answered afresh) or `bypass` (not consulted: `CACHE_TTL_S=0`, a follow-up question,
+  evidence-only mode or no live index). Only verified model answers are stored. A fake-extractive
+  fallback after the model chain failed is degraded and never stored, so on the default stack with
+  `config/models.yaml` (Ollama models first) and no Ollama running every answer is a `miss`. A
+  deployment whose chain has no Ollama model (point `LLM_MODELS_CONFIG` at a file listing only
+  `fake-extractive`) stores the deterministic extractive answer, and a repeat shows `hit` in the
+  response, the trace (`cache`) and `rag_cache_total{layer="answer",result="hit"}`.
+- `POST /chats` stores the optional `title` after the same validation as rename (trimmed, 1 to 200
+  characters, no control, zero-width or separator characters; 422 otherwise) and replays
+  `Idempotency-Key` for 24 hours per tenant and user: the same key and body returns the first chat,
+  the same key with another body is 409.
 - Input guard rejections use the error envelope: too long is 413 `payload_too_large`, empty or
   control characters 422 `validation_failed`. Nothing is stored for a rejected question (the trace
   row still is, with outcome `rejected`).
@@ -134,8 +147,6 @@ so the UI client and fixtures are unchanged. No new table or column.
   `build_reranker`: fastembed cross-encoder when `EMBEDDING_BACKEND=fastembed`, else the offline
   `LexicalReranker`), the LLM client from `config/models.yaml` (`LLM_MOCK=true` for the mock) and
   the Postgres trace writer. Tests replace `get_generation_service`.
-- Not in this ticket: `Idempotency-Key` replay on `create_message` (the header is declared, not
-  enforced), per-user rate limits and the answer cache.
 
 ## Privileged operations (ADR-0010)
 Four owner-only steps run in the `dbadmin` service, never in the API: the commit gate's cross-tenant count, version
