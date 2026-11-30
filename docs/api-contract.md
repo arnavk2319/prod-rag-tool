@@ -22,7 +22,7 @@ Additive optional fields stay in `/v1`. Removals or semantic changes need `/v2`.
 - Errors: `{error:{code,message,request_id,details?}}`; `429` carries an integer `Retry-After` header.
 - Headers: `Authorization: Bearer` on authenticated routes, `X-Request-ID` accepted and echoed, `Idempotency-Key` (optional) on `create_document`, `create_chat`, `create_message`. Idempotency and `Authorization` are declared in the contract but not yet enforced; stubs answer 501 without credentials.
 - Lists: `limit` (default 50, max 200) and `cursor`; response `{items, next_cursor}`.
-- Until real handlers exist, routes return `501` with the error envelope (`internal_error`, "not implemented").
+- `DELETE /v1/chats/{id}` is implemented (owner only, `{id, status: "deleted"}`, 404 for other user, other tenant, unknown and already deleted). Until real handlers exist, the remaining stubs (`PATCH /v1/chats/{id}`, `DELETE /v1/documents/{id}` and the admin quarantine, stage and registry routes) return `501` with the error envelope (`internal_error`, "not implemented").
 - `versions` on a message carries `index_version`, `embedding_model`, `prompt_version` and the optional `policy_hash` (pipeline policy of the serving index version, ADR-0006; absent for versions built before the policy gate).
 
 ## Admin API (T-027)

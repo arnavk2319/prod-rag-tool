@@ -91,8 +91,15 @@ async def update_chat(id: str, body: ChatUpdate, request: Request) -> JSONRespon
 
 
 @router.delete("/chats/{id}", **spec("delete_chat", ActionResult, summary="Delete a chat"))
-async def delete_chat(id: str, request: Request) -> JSONResponse:
-    return not_implemented(request)
+async def delete_chat(id: str, ctx: Ctx) -> ActionResult:
+    p = ctx.principal
+    # Owner only. Not yours, another tenant's (RLS plus the tenant predicate) and missing agree.
+    # The messages cascade. The answer cache is keyed by tenant, roles, labels and question (no
+    # chat id) and idempotency entries are only reachable through a live chat, so none is purged.
+    if not await sql_access.delete_session(ctx.conn, p.tenant_id, p.user_id, id):
+        raise NotFound("chat not found")
+    await ctx.conn.commit()
+    return ActionResult(id=id, status="deleted")
 
 
 def _api_citations(resp: GenerationResponse) -> list[ApiCitation]:
