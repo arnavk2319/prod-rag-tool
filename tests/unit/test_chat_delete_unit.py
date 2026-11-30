@@ -1,6 +1,5 @@
 """DELETE /v1/chats/{id}: owner predicate and role gate without a database."""
 
-import inspect
 from typing import Any
 
 import pytest
@@ -40,6 +39,16 @@ def test_role_gate_is_any_chat_user_and_viewer_may_delete_own_chat() -> None:
     assert not allows({"nobody"}, roles)
 
 
-def test_handler_does_not_log() -> None:
-    src = inspect.getsource(chats.delete_chat)
-    assert "log" not in src.lower() and "title" not in src
+async def test_handler_logs_nothing(capsys: pytest.CaptureFixture[str]) -> None:
+    class _Ctx:
+        principal = type("P", (), {"tenant_id": "t1", "user_id": "u1"})()
+        conn = type("C", (), {"execute": _Conn(1).execute, "commit": staticmethod(_noop)})()
+
+    out = await chats.delete_chat("c-secret-title", _Ctx())  # type: ignore[arg-type]
+    seen = capsys.readouterr()
+    assert out.status == "deleted"
+    assert seen.out == "" and seen.err == ""
+
+
+async def _noop() -> None:
+    return None
