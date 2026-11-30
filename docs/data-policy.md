@@ -19,7 +19,7 @@ Not redacted: personal names, and a bare nine-digit SIN with no keyword. Whitesp
 
 A document that is not safe to index is quarantined (needs a human) or rejected, with a reason code: scanned or
 garbled text, suspected prompt injection, too much PII, encrypted PDF; or unreadable, too large, wrong type,
-duplicate, over resource limits. Listing, releasing or deleting quarantined documents is not implemented in the API yet (those routes return 501). The table of codes is in [ingest-safety.md](ingest-safety.md). Quarantined
+duplicate, over resource limits. An admin can list, release and delete quarantined documents of their tenant through the API. Release re-runs the safety check on the stored bytes and never bypasses it (a file that still fails stays quarantined); delete removes the item and its raw bytes (the job stays as `rejected`, with no content). The table of codes is in [ingest-safety.md](ingest-safety.md). Quarantined
 documents are not indexed. Tests: `tests/unit/test_quarantine.py`, `tests/redteam/test_indirect_injection.py`,
 `tests/redteam/test_pii.py::test_ingest_redacts_seeded_pii_before_indexing`.
 
@@ -85,7 +85,7 @@ asserts none reach logs or `/metrics`. Other coverage is per component, as liste
 
 ## Not covered
 
-- API operator actions that are 501 stubs: document delete, quarantine list, release and delete, stage index version. Quarantined documents cannot yet be released or deleted through the API.
+- API operator actions that are 501 stubs: document delete.
 - Real personal data: person-name redaction, data subject requests, regional residency, encryption at rest.
 - Deleting text from retained older index versions before they age out, from backups, or from the answer cache.
 - A per-tenant platform admin: versions, the alias and flags are global ([api-contract.md](api-contract.md)).

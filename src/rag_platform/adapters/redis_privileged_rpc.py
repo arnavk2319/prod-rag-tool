@@ -72,6 +72,20 @@ class PrivilegedClient:
         self._actor = actor
         self._clock = clock
 
+    async def ensure_available(self) -> None:
+        """503 when the channel cannot work (no key, no `dbadmin` heartbeat, Redis down).
+
+        Callers that create state before the first RPC check this first so a dead `dbadmin`
+        leaves nothing half-created."""
+        if not self._key:
+            raise UpstreamUnavailable("privileged channel is not configured")
+        try:
+            alive = await self._r.exists(ALIVE_KEY)
+        except (RedisError, OSError) as e:
+            raise UpstreamUnavailable("redis unavailable", retry_after=RETRY_AFTER_S) from e
+        if not alive:
+            raise UpstreamUnavailable("privileged worker is not running", retry_after=RETRY_AFTER_S)
+
     async def call(
         self,
         op: str,

@@ -49,7 +49,26 @@ health; admin or auditor for the version list, the audit list and `audit:verify`
   `not_started`.
 
 Audit rows written here carry ids, counts and flag values only (`services/audit_detail.py` refuses
-content-bearing keys). Not part of T-027: stage, quarantine and registry pointers stay 501.
+content-bearing keys). Stage and quarantine (ROUTES-B) are real; the contract
+is unchanged:
+- `POST /v1/admin/index/versions/{version}/stage` (admin): version must fullmatch `[A-Za-z0-9._-]{1,64}`
+  (else 422). Declares the policy from the live base, makes the partition through `dbadmin`
+  (ADR-0010; 503 when it is down, checked first so nothing is half-created, 504 when it does not
+  reply, or when the stage outlives `ADMIN_STAGE_TIMEOUT_S`, default 120 s; no pooled database
+  connection is held while it runs), carries rows forward, verifies, returns the `IndexVersion` (`staged`). Idempotent: an
+  existing version that is not still `building` is returned as it is with no new audit entry; a
+  `building` one is resumed; a failed verify is 409. Audit `admin.index.stage` is written only after
+  a successful stage: two concurrent calls on a `building` version can both audit, and a failure after
+  state was created leaves no entry (the retry resumes and audits once it succeeds).
+- `GET /v1/admin/quarantine` (admin): pending items of the caller's tenant, ordered by id, cursor =
+  last item id; `detail` is a fixed phrase per reason code, never document text.
+- `POST /v1/admin/quarantine/{id}:release` (admin): re-runs the ingest safety check on the stored
+  bytes. Still unsafe: 409, item stays pending (audit `release_refused`). Safe: item `released`,
+  ingest job queued again (the worker checks once more before indexing), 200
+  `{id, status: released}`; queue down: undone, 503. There is no override flag.
+- `POST /v1/admin/quarantine/{id}:delete` (admin; a POST, as in the contract): removes the item and
+  its raw object, the job is kept as `rejected`, 200 `{id, status: deleted}`.
+  Another tenant's id, an unknown id and an already released or deleted id are the same 404.
 
 Known limits (T-027, for the reviewer and the human):
 - Platform scope: versions, the alias, flags and `audit:verify` are global, not per tenant. Any

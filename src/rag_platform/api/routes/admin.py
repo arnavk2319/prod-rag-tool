@@ -1,9 +1,10 @@
 """Admin: index versions, quarantine, registry, flags, audit, system health."""
 
+import asyncio
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Request
-from fastapi.responses import JSONResponse
+import structlog
+from fastapi import APIRouter, Depends
 
 from rag_platform.adapters import (
     registry_sync,
@@ -12,8 +13,15 @@ from rag_platform.adapters import (
     sql_registry,
     sql_version_reads,
 )
-from rag_platform.api.admin_deps import Privileged, VersionService
-from rag_platform.api.routes._common import Cursor, Limit, not_implemented, spec
+from rag_platform.adapters import (
+    sql_quarantine as quarantine,
+)
+from rag_platform.adapters import (
+    sql_upload_access as access,
+)
+from rag_platform.api.admin_deps import Privileged, StagerDep, VersionService
+from rag_platform.api.routes._common import Cursor, Limit, spec
+from rag_platform.api.routes.documents import get_ingest_deps
 from rag_platform.api.schemas import (
     ActionResult,
     AuditEntry,
@@ -25,6 +33,7 @@ from rag_platform.api.schemas import (
     IndexVersionPage,
     IndexVersionStatus,
     PolicySummary,
+    QuarantineItem,
     QuarantinePage,
     RegistryPointer,
     RegistryPointers,
@@ -34,12 +43,45 @@ from rag_platform.api.schemas import (
     SystemHealth,
 )
 from rag_platform.api.security import TenantContext, tenant_session
-from rag_platform.domain.errors import Conflict, NotFound, ValidationFailed
-from rag_platform.domain.privileged_ops import OP_VERIFY
+from rag_platform.domain.errors import (
+    Conflict,
+    NotFound,
+    UpstreamTimeout,
+    UpstreamUnavailable,
+    ValidationFailed,
+)
+from rag_platform.domain.privileged_ops import OP_VERIFY, VERSION_RE
+from rag_platform.ingest_settings import get_ingest_settings
 from rag_platform.services import system_health
 from rag_platform.services.index_versions import GateFailed
+from rag_platform.services.ingest.jobs import IngestJob
+from rag_platform.services.ingest.parsers import sniff
+from rag_platform.services.ingest.pipeline import VersionRejected
+from rag_platform.services.ingest.quarantine import assess
+from rag_platform.services.ingest.reasons import IngestError, Outcome
 from rag_platform.settings import get_settings
 
+_NO_ITEM = "quarantine item not found"  # one message: other tenant and unknown ids look the same
+_MAX_ID = 128
+_REASON_DETAIL = {
+    "no_text_layer": "scanned-like PDF without a text layer",
+    "garbled_text": "mojibake or control characters",
+    "prompt_injection_suspected": "an injection pattern was found in the text",
+    "pii_density_high": "too much personal data to index safely",
+    "encrypted_pdf": "encrypted PDF",
+}
+
+
+def _filename_for(data: bytes) -> str:
+    """The upload's filename is not stored; the safety check needs only its type, so derive it."""
+    try:
+        kind = sniff(data)
+    except IngestError:
+        return "upload.bin"  # binary: assess answers type_mismatch / parse_error again
+    return {"pdf": "upload.pdf", "html": "upload.html"}.get(kind, "upload.txt")
+
+
+_log = structlog.get_logger(__name__)
 router = APIRouter(prefix="/v1/admin", tags=["admin"])
 Ctx = Annotated[TenantContext, Depends(tenant_session)]
 _STATUS = {"rejected": IndexVersionStatus.failed}
@@ -106,8 +148,27 @@ async def list_index_versions(
     "/index/versions/{version}/stage",
     **spec("stage_index_version", IndexVersion, summary="Stage an index version"),
 )
-async def stage_index_version(version: str, request: Request) -> JSONResponse:
-    return not_implemented(request)
+async def stage_index_version(version: str, ctx: Ctx, stager: StagerDep) -> IndexVersion:
+    # OpenAPI text is part of the frozen contract, so this is a comment, not a docstring.
+    # Stage a version from the live base (policy declared, partition made by `dbadmin`, rows
+    # carried forward, verified). Idempotent: a version that is already staged, committed or
+    # rejected is returned as it is (no second audit entry); a half-built one is resumed.
+    if not VERSION_RE.fullmatch(version):
+        raise ValidationFailed("version must match [A-Za-z0-9._-]{1,64}")
+    row = await sql_version_reads.get_version(ctx.conn, version)
+    if row is not None and row["status"] != "building":
+        return _version(row)
+    await ctx.release()  # no pooled connection is held while the (slow) stage runs
+    try:
+        async with asyncio.timeout(get_ingest_settings().admin_stage_timeout_s):
+            await stager.stage(version)
+    except TimeoutError as exc:  # the half-built version stays `building`; the same call resumes
+        raise UpstreamTimeout("staging did not finish in time") from exc
+    except VersionRejected as exc:
+        raise Conflict("index version failed verification") from exc
+    await ctx.reacquire()
+    await _audit(ctx, "admin.index.stage", version)  # only after a successful stage
+    return await _read_version(ctx, version)
 
 
 @router.post(
@@ -143,27 +204,110 @@ async def rollback_index_version(version: str, ctx: Ctx, svc: VersionService) ->
     return await _read_version(ctx, target)
 
 
+async def _undo_release(ctx: TenantContext, tenant: str, item: dict[str, Any], id: str) -> bool:
+    """Put a release back after a failed publish. True: undone. False: a worker already took the
+    message. A failure here (database down) is logged with ids only and still ends as a 503; the
+    item is then `released` with a `queued` job and no message (recover: upload the same bytes
+    again, which republishes a queued job)."""
+    try:
+        await ctx.reacquire()
+        if not await quarantine.revert_release(ctx.conn, tenant, item):
+            await ctx.release()
+            return False
+        await _audit(ctx, "admin.quarantine.release_reverted", id, reason="queue_unavailable")
+        await ctx.release()
+    except Exception as exc:  # noqa: BLE001
+        _log.critical(
+            "quarantine_release_revert_failed", item_id=id, job_id=item["job_id"],
+            error=type(exc).__name__,
+        )  # fmt: skip
+        return True
+    return True
+
+
+def _item_id(id: str) -> str:
+    if len(id) > _MAX_ID:
+        raise NotFound(_NO_ITEM)
+    return id
+
+
 @router.get("/quarantine", **spec("list_quarantine", QuarantinePage, summary="List quarantine"))
-async def list_quarantine(
-    request: Request, limit: Limit = 50, cursor: Cursor = None
-) -> JSONResponse:
-    return not_implemented(request)
+async def list_quarantine(ctx: Ctx, limit: Limit = 50, cursor: Cursor = None) -> QuarantinePage:
+    # OpenAPI text is part of the frozen contract, so this is a comment, not a docstring.
+    # Pending items of the caller's tenant, ordered by id. Ids and reason codes only.
+    rows = await access.list_quarantine(ctx.conn, ctx.principal.tenant_id, limit + 1, cursor)
+    page = rows[:limit]
+    return QuarantinePage(
+        items=[
+            QuarantineItem(
+                id=r["item_id"], document_id=r["doc_id"], reason=r["reason"],
+                detail=_REASON_DETAIL.get(r["reason"], "needs a human"), created_at=r["created_at"],
+            )
+            for r in page
+        ],
+        next_cursor=page[-1]["item_id"] if len(rows) > limit else None,
+    )  # fmt: skip
 
 
 @router.post(
     "/quarantine/{id}:release",
     **spec("release_quarantine", ActionResult, summary="Release a quarantined document"),
 )
-async def release_quarantine(id: str, request: Request) -> JSONResponse:
-    return not_implemented(request)
+async def release_quarantine(
+    id: str, ctx: Ctx, deps: Annotated[Any, Depends(get_ingest_deps)]
+) -> ActionResult:
+    # OpenAPI text is part of the frozen contract, so this is a comment, not a docstring.
+    # Re-run the ingest safety check on the stored bytes; never a bypass.
+    #
+    # Still quarantined or rejected -> 409 and the item stays pending (the attempt is audited).
+    # Accepted -> the item is released and the ingest job is queued again; the worker then runs
+    # the same check once more before anything is indexed. There is no override flag.
+    tenant = ctx.principal.tenant_id
+    item = await quarantine.get_pending(ctx.conn, tenant, _item_id(id))
+    if item is None:
+        raise NotFound(_NO_ITEM)
+    sha, labels = item["raw_sha256"], tuple(item["acl_labels"] or ())
+    data = await quarantine.raw_content(ctx.conn, tenant, sha) if sha else None
+    if data is None or not labels or item["job_status"] != "quarantined":
+        raise Conflict("item cannot be re-queued: raw object, labels or job state is missing")
+    filename = _filename_for(data)
+    decision = assess(data, filename, max_bytes=get_ingest_settings().max_upload_bytes)
+    if decision.outcome is not Outcome.ACCEPTED:
+        reason = decision.reason.value if decision.reason else "unknown"
+        await _audit(ctx, "admin.quarantine.release_refused", id, reason=reason)
+        await ctx.conn.commit()  # keep the row although the 409 aborts the request
+        raise Conflict(f"still quarantined: {reason}")
+    if not await quarantine.mark_released(ctx.conn, tenant, item):
+        raise NotFound(_NO_ITEM)
+    await _audit(ctx, "admin.quarantine.release", id, reason=item["reason"])
+    await ctx.release()  # commit first: the worker must find the job queued, not quarantined
+    job = IngestJob(
+        job_id=item["job_id"], tenant_id=tenant, raw_sha256=sha, filename=filename,
+        acl_labels=labels,
+    )  # fmt: skip
+    try:
+        await deps.queue.publish(job)
+    except Exception as exc:  # noqa: BLE001 - undo, then report the queue as unavailable
+        if await _undo_release(ctx, tenant, item, id):
+            raise UpstreamUnavailable("ingest queue unavailable", retry_after=5) from exc
+        # the message was already taken by a worker: the release did happen
+    return ActionResult(id=id, status="released")
 
 
 @router.post(
     "/quarantine/{id}:delete",
     **spec("delete_quarantine", ActionResult, summary="Delete a quarantined document"),
 )
-async def delete_quarantine(id: str, request: Request) -> JSONResponse:
-    return not_implemented(request)
+async def delete_quarantine(id: str, ctx: Ctx) -> ActionResult:
+    # OpenAPI text is part of the frozen contract, so this is a comment, not a docstring.
+    # Remove the item and its raw bytes; the ingest job is kept as `rejected`.
+    tenant = ctx.principal.tenant_id
+    item = await quarantine.get_pending(ctx.conn, tenant, _item_id(id))
+    if item is None:
+        raise NotFound(_NO_ITEM)
+    await quarantine.delete_item(ctx.conn, tenant, item)
+    await _audit(ctx, "admin.quarantine.delete", id, reason=item["reason"])
+    return ActionResult(id=id, status="deleted")
 
 
 @router.get(
