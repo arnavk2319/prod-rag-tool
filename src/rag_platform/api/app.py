@@ -7,7 +7,7 @@ from fastapi import FastAPI
 
 from rag_platform.adapters._pg import close_pools, open_pool
 from rag_platform.api.errors import install_error_handlers
-from rag_platform.api.middleware import TraceMiddleware
+from rag_platform.api.middleware import BodyLimitMiddleware, TraceMiddleware
 from rag_platform.api.routes import all_routers
 from rag_platform.auth.boot_guard import assert_safe_to_boot
 from rag_platform.logging_setup import configure_logging
@@ -35,6 +35,8 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
     install_error_handlers(app)
+    # added first so it sits inside TraceMiddleware: a 413 still carries the trace id
+    app.add_middleware(BodyLimitMiddleware)
     app.add_middleware(TraceMiddleware)
 
     for router in all_routers():
