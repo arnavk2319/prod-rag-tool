@@ -37,14 +37,40 @@ Dropping a partition needs table ownership, so it runs in the `dbadmin` service
 
 ## Delete and re-index
 
-The REST route `DELETE /v1/documents/{id}` is a stub that returns 501 (not implemented); it is only role-gated.
-The behaviour exists as the pipeline operation `IngestPipeline.delete_document`, with no HTTP endpoint yet:
+`DELETE /v1/documents/{id}` (admin only) retires the document and removes its raw stored object in one
+transaction, with an audit row (document id only). The same behaviour exists for operators as
+`IngestPipeline.delete_document`.
 
-1. `delete_document` marks the document `retired` and removes its raw stored object.
-2. A re-index builds a new version from the remaining documents. The deleted document has zero chunks in it.
-3. The new version goes live through the commit gate. Older versions that still hold the text age out under the
-   retention rule above, so deleted text can remain in a retained older version until it is dropped.
+1. Delete marks the document `retired` and removes its raw stored object. A second delete, another tenant's id,
+   a hidden or unknown id and a pending upload all answer the same 404.
+2. **Retrieval stops returning it at once.** Every retrieval leg (vector, full text) and the parent fetch carry a
+   `NOT EXISTS (documents.status = 'retired')` condition inside the SQL, next to tenant, ACL labels, dates and
+   index version. The filter is by document status, not by index version, so a rollback to an older version
+   still hides a retired document. A chunk whose document row is missing is kept (no failure). A cached answer
+   that cites a retired document is treated as a miss.
+3. A re-index builds a new version from the remaining documents. The deleted document has zero chunks in it.
+4. The new version goes live through the commit gate. Older versions that still hold the text age out under the
+   retention rule above, so deleted text can remain **physically** in a retained older version until it is
+   dropped. It is not reachable through retrieval, the chunk route (`GET /v1/documents/{id}/chunks/{chunk_id}`
+   answers 404 like an unknown chunk), the trace detail (retired chunk and document ids are left out) or the
+   answer cache, but it is in the table (and in backups).
+5. Residual stores that keep old answer text after a delete (not purged): the trace store (ids, numbers and enums
+   only, no answer text, but the chunk ids of past requests) and chat messages already written, and the
+   idempotency store (completed message answers for 24 hours; a replay with the same key returns the stored
+   response). Document list and get already treat a retired document as missing.
+6. **Re-upload reactivates.** Uploading the same bytes of a retired document takes the
+   `ON CONFLICT ... WHERE status = 'retired'` path in `SqlDocumentRepository.register`, which sets the same
+   `doc_id` back to `active`. The old chunks still sitting in the live index version are then returned again
+   until the next re-index builds a version from the active documents (the re-upload also queues a job that
+   re-ingests it). Pinned by `test_reupload_of_a_retired_document_reactivates_it_and_old_chunks_reappear`.
+7. Cost: a cached answer that cites documents costs one primary-key-prefix probe on the request connection.
+   Measured against a 40k-row table over loopback: p50 about 1.0 ms, p95 about 3.5 ms (the measure includes the
+   round trip; a standalone micro-benchmark, not the perf harness). It adds to the cache-hit path whose p95
+   target already fails in `docs/slo.md`; I did not run the perf harness for it.
 
+Operator parity (`IngestPipeline.delete_document` and the route leave the same state):
+`tests/integration/test_retired_readers.py`. Tests: `tests/integration/test_retired_filter.py`, `tests/api/test_document_delete.py`,
+`tests/chaos/test_document_delete_faults.py`.
 Test (calls the pipeline method, not the route): `tests/integration/test_delete_reindex.py::test_deleted_doc_has_zero_chunks_in_next_version_and_raw_removed`.
 Re-uploading after a delete reactivates the document in a new version
 (`test_reupload_after_delete_and_reindex_is_searchable_in_a_new_version` in `tests/integration/test_ingest_edge.py`).
@@ -85,7 +111,7 @@ asserts none reach logs or `/metrics`. Other coverage is per component, as liste
 
 ## Not covered
 
-- API operator actions that are 501 stubs: document delete, quarantine list, release and delete, stage index version. Quarantined documents cannot yet be released or deleted through the API.
+- API operator actions that are 501 stubs: quarantine list, release and delete, stage index version. Quarantined documents cannot yet be released or deleted through the API.
 - Real personal data: person-name redaction, data subject requests, regional residency, encryption at rest.
 - Deleting text from retained older index versions before they age out, from backups, or from the answer cache.
 - A per-tenant platform admin: versions, the alias and flags are global ([api-contract.md](api-contract.md)).

@@ -152,7 +152,9 @@ async def list_traces(
 
 _READABLE_CHUNKS = (
     "SELECT chunk_id, doc_id FROM chunks WHERE tenant_id = %s AND index_version = %s "
-    "AND chunk_id = ANY(%s) AND acl_labels <@ %s::text[] AND cardinality(acl_labels) > 0"
+    "AND chunk_id = ANY(%s) AND acl_labels <@ %s::text[] AND cardinality(acl_labels) > 0 "
+    "AND NOT EXISTS (SELECT 1 FROM documents d WHERE d.tenant_id = chunks.tenant_id "
+    "AND d.doc_id = chunks.doc_id AND d.status = 'retired')"  # retired: ids hidden too
 )
 
 
@@ -166,8 +168,9 @@ async def readable_chunk_docs(
     return {r["chunk_id"]: r["doc_id"] for r in await cur.fetchall()}
 
 
-# One chunk of the live index for the source pane. The tenant, the chunk ACL and the ACL of the
-# document's latest version are all checked in this statement; a miss is a 404 either way.
+# One chunk of the live index for the source pane. The tenant, the chunk ACL, the ACL of the
+# document's latest version and the retired status are all checked in this statement; a miss is
+# a 404 either way.
 _GET_CHUNK = (
     "SELECT c.chunk_id, c.doc_id, c.parent_id, c.text, c.span_start, c.span_end, c.page, "
     "c.section, p.heading_path, d.title "
@@ -181,7 +184,9 @@ _GET_CHUNK = (
     "ON d.doc_id = c.doc_id "
     "WHERE a.alias = 'live' AND c.acl_labels <@ %(labels)s::text[] "
     "AND cardinality(c.acl_labels) > 0 "
-    "AND d.acl_labels <@ %(labels)s::text[] AND cardinality(d.acl_labels) > 0"
+    "AND d.acl_labels <@ %(labels)s::text[] AND cardinality(d.acl_labels) > 0 "
+    "AND NOT EXISTS (SELECT 1 FROM documents r WHERE r.tenant_id = c.tenant_id "
+    "AND r.doc_id = c.doc_id AND r.status = 'retired')"  # a retired document is a 404
 )
 
 
