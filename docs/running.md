@@ -50,3 +50,5 @@ owner, MLflow and migration connections. A pool timeout is a 503 `dependency_una
 ## Request body cap
 
 The API refuses request bodies over the base64 size of `MAX_UPLOAD_BYTES` plus 64 KiB with 413, by declared `Content-Length` and by counting streamed bytes. Put a reverse proxy in front with the same or a lower body cap and read/idle timeouts: the API cap does not stop a slow-drip sender below the limit.
+
+`MAX_UPLOAD_BYTES` is read at process start: the `content_base64` field limit is fixed at import, so changing it needs a restart.
