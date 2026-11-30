@@ -139,7 +139,9 @@ so the UI client and fixtures are unchanged. No new table or column.
   without a message (rejected input, errors) are visible to admin and auditor only.
 - Trace detail lists retrieved chunks only when the caller may read them (chunk ACL checked against
   the caller's labels), so an auditor cannot learn which restricted documents a query touched.
-  Summaries and details hold ids, numbers and enums; no question or answer text.
+  Summaries and details hold ids, numbers and enums; no question or answer text. The detail also
+  carries `prompt_version` (null if unrecorded), `tokens_in`, `tokens_out` and `usd` (totals across
+  attempts, from the stored trace row).
 - `GET /config` is public: environment name, package version, provider mode, enabled model names,
   the honesty text and service links (`PUBLIC_BASE_URL` plus `API_PORT`, `MLFLOW_PORT`,
   `PROMETHEUS_PORT`, `GRAFANA_PORT`). No key, DSN or model URL.

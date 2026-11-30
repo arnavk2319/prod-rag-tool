@@ -4,11 +4,12 @@ Same bytes for the same tenant map to the same job id, so a re-submit creates no
 document or chunk. A failed or rejected job, or a document that was deleted, may be re-run.
 """
 
+import hashlib
 from dataclasses import dataclass
 from typing import Protocol
 
 from rag_platform.domain.documents import Document
-from rag_platform.domain.errors import ValidationFailed
+from rag_platform.domain.errors import Conflict, ValidationFailed
 from rag_platform.domain.policy import PolicyRepository
 from rag_platform.services.ingest.jobs import (
     IngestJob,
@@ -51,9 +52,14 @@ async def submit_upload(
     mime: str = "application/octet-stream",
     max_bytes: int = MAX_UPLOAD_BYTES,
     policies: PolicyRepository | None = None,
+    may_revive: bool = True,
 ) -> Submitted:
     if len(data) > max_bytes:
         raise ValidationFailed(Reason.FILE_TOO_LARGE.value)
+    if not may_revive:  # deleting needs admin, so bringing a retired document back does too
+        prior = await docs.get_by_hash(tenant_id, hashlib.sha256(data).hexdigest())
+        if prior is not None and prior.status == "retired":
+            raise Conflict("this document was deleted; an admin must re-upload it")
     sha = await store.put(tenant_id, data, mime)
     job = IngestJob(
         job_id=job_id_for(tenant_id, sha),
