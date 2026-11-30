@@ -12,6 +12,7 @@ dependencies = [
     "httpx==0.29.0",
     "mlflow==3.18.0",
     "prometheus-client==0.26.0",
+    "psycopg-pool==3.3.3",
     "psycopg[binary]==3.3.9",
     "pydantic==2.14.4",
     "pydantic-settings==2.16.3",

@@ -36,3 +36,13 @@ set a real key before sharing the stack) to run four fixed operations: gate coun
 verify. If it is down, commit, audit verify and uploads that stage a version answer 503 with `Retry-After`; start it
 with `docker compose up -d dbadmin`. `make seed` and `make migrate` run on the operator host with the owner URL built
 from `RAG_OWNER_PASSWORD`, outside any container. See docs/decisions/ADR-0010-privileged-db-work-via-worker.md.
+
+## Database connection pool (ADR-0011)
+
+The API and the ingest worker pool their `rag_svc` connections (`DB_POOL_*` variables, defaults: 2 to 10
+connections, 2 s acquire timeout). Rules: the app `DATABASE_URL` must log in as `rag_svc` (or the login named
+by `DB_POOL_EXPECTED_USER`); the pool refuses any other login at boot, and the owner or admin DSN is never
+pooled. `DB_POOL_MAX_SIZE` must be at least 2 (1 is unsupported: nested queries would time out with 503).
+Set `DB_POOL_ENABLED=false` to go back to one direct connection per call. Budget:
+`DB_POOL_MAX_SIZE x (API processes + workers)` must stay under Postgres `max_connections` minus the
+owner, MLflow and migration connections. A pool timeout is a 503 `dependency_unavailable` with `Retry-After`.

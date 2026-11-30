@@ -1,7 +1,7 @@
 """FastAPI auth dependencies: principal, role guard, tenant-scoped DB session (docs/auth.md)."""
 
 from collections.abc import AsyncIterator, Awaitable, Callable
-from dataclasses import dataclass
+from contextlib import AsyncExitStack
 from functools import lru_cache
 from typing import Annotated, Any
 
@@ -9,7 +9,7 @@ import psycopg
 from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from rag_platform.adapters._pg import SET_TENANT, tx
+from rag_platform.adapters._pg import SET_TENANT, request_slot, tx
 from rag_platform.auth.rbac import ROUTE_ROLES, allows
 from rag_platform.auth.tokens import Principal, decode_token
 from rag_platform.auth.users import InMemoryUserStore, build_store, resolve_seed_password
@@ -50,13 +50,56 @@ def route_guard(operation_id: str) -> Callable[..., Awaitable[Principal]]:
     return require_role(*roles)
 
 
-@dataclass(frozen=True)
 class TenantContext:
-    """A transaction bound to the caller's tenant (RLS applies) plus the caller's labels."""
+    """A transaction bound to the caller's tenant (RLS applies) plus the caller's labels.
 
-    conn: Conn
-    principal: Principal
-    labels: frozenset[str]
+    `release()` commits and hands the connection back (a route calls it before a slow model call so
+    a pooled connection is never held across generation); `reacquire()` opens a fresh transaction
+    for the same tenant when the route needs the database again. While released, `conn` raises
+    instead of exposing a connection that now belongs to the pool. `principal` is read-only."""
+
+    def __init__(
+        self,
+        conn: Conn,
+        principal: Principal,
+        labels: frozenset[str],
+        stack: AsyncExitStack | None = None,
+    ) -> None:
+        self._conn: Conn | None = conn
+        self._principal = principal
+        self.labels = labels
+        self._stack = stack
+
+    @property
+    def principal(self) -> Principal:
+        return self._principal
+
+    @property
+    def conn(self) -> Conn:
+        if self._conn is None:
+            raise RuntimeError("connection released: call reacquire() first")
+        return self._conn
+
+    @property
+    def held(self) -> bool:
+        return self._conn is not None
+
+    async def release(self) -> None:
+        stack, self._stack = self._stack, None
+        if stack is not None:
+            self._conn = None  # before the connection goes back: nothing can use it after
+            await stack.aclose()  # commits, returns the connection
+
+    async def reacquire(self) -> None:
+        if self._conn is not None:
+            return
+        stack = AsyncExitStack()
+        try:
+            conn = await _hold(stack, self._principal.tenant_id)
+        except BaseException:
+            await stack.aclose()
+            raise
+        self._conn, self._stack = conn, stack
 
 
 async def load_labels(conn: Conn, roles: frozenset[str]) -> frozenset[str]:
@@ -66,13 +109,36 @@ async def load_labels(conn: Conn, roles: frozenset[str]) -> frozenset[str]:
     return frozenset(r["label"] for r in await cur.fetchall())
 
 
+async def _hold(stack: AsyncExitStack, tenant_id: str) -> Conn:
+    """Admission slot first (see `request_slot`), then the tenant transaction."""
+    dsn = get_settings().database_url
+    await stack.enter_async_context(request_slot(dsn))
+    return await stack.enter_async_context(tx(dsn, tenant_id=tenant_id))
+
+
 async def tenant_session(
     principal: Annotated[Principal, Depends(get_current_principal)],
 ) -> AsyncIterator[TenantContext]:
     """One connection and transaction per request as role rag_app with app.tenant_id set
-    transaction-locally (set_config(..., true) = SET LOCAL). Commits on success."""
-    async with tx(get_settings().database_url, tenant_id=principal.tenant_id) as conn:
-        yield TenantContext(conn, principal, await load_labels(conn, principal.roles))
+    transaction-locally (SET LOCAL). Commits on success, rolls back on error. The route may
+    `release()` the connection early (before generation) and `reacquire()` it later."""
+    stack = AsyncExitStack()
+    try:
+        conn = await _hold(stack, principal.tenant_id)
+    except BaseException:
+        await stack.aclose()
+        raise
+    ctx = TenantContext(conn, principal, frozenset(), stack)
+    try:
+        ctx.labels = await load_labels(conn, principal.roles)
+        yield ctx
+    except BaseException as exc:
+        held, ctx._stack = ctx._stack, None
+        if held is not None:
+            ctx._conn = None
+            await held.__aexit__(type(exc), exc, exc.__traceback__)
+        raise
+    await ctx.release()
 
 
 async def bind_tenant(conn: Conn, tenant_id: str) -> None:

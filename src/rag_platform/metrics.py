@@ -1,6 +1,6 @@
 """Prometheus metrics skeleton."""
 
-from prometheus_client import Counter, Histogram
+from prometheus_client import Counter, Gauge, Histogram
 
 HTTP_REQUESTS = Counter("http_requests_total", "HTTP requests", ["method", "path", "status"])
 HTTP_LATENCY = Histogram(
@@ -55,6 +55,24 @@ LIMIT_REJECTED = Counter(
     "Requests refused with 429 by a rate limit or the daily token cap",
     ["reason"],  # user_rate | tenant_rate | token_cap
 )
+
+# Connection pool (ADR-0011). Label values are fixed: pool="app", reason in DISCARD_REASONS.
+DB_POOL_SIZE = Gauge("db_pool_size", "Connections open in the pool", ["pool"])
+DB_POOL_AVAILABLE = Gauge("db_pool_available", "Idle connections in the pool", ["pool"])
+DB_POOL_WAITING = Gauge("db_pool_waiting", "Requests waiting for a connection", ["pool"])
+DB_POOL_CHECKOUT = Histogram(
+    "db_pool_checkout_seconds",
+    "Time to obtain a pooled connection",
+    ["pool"],
+    buckets=(0.0005, 0.001, 0.0025, 0.005, 0.01, 0.05, 0.25, 1, 2, 5),
+)
+DB_POOL_TIMEOUTS = Counter("db_pool_timeouts_total", "Pool checkouts that timed out", ["pool"])
+DB_POOL_DISCARDS = Counter(
+    "db_pool_discards_total",
+    "Connections discarded instead of returned",
+    ["pool", "reason"],  # cancelled | error | not_idle | bad_state | verify_failed
+)
+DISCARD_REASONS = ("cancelled", "error", "not_idle", "bad_state", "verify_failed")
 READINESS_CHECKS = Counter(
     "rag_readiness_checks_total",
     "Readiness dependency checks (real checks, not cached probe hits)",

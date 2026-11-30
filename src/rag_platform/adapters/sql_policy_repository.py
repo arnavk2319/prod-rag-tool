@@ -15,16 +15,15 @@ from datetime import datetime
 from typing import Any, LiteralString
 
 import psycopg
-from psycopg import sql
 from psycopg.errors import (
     DataError,
     ForeignKeyViolation,
     InvalidTextRepresentation,
     UniqueViolation,
 )
-from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from rag_platform.adapters._pg import tx
 from rag_platform.domain.errors import Conflict, NotFound, ValidationFailed
 from rag_platform.domain.policy import (
     ALLOWED,
@@ -138,7 +137,7 @@ def _is_uuid(value: str) -> bool:
 
 
 class SqlPolicyRepository:
-    """`role` is applied with SET ROLE on every connection (tests and workers use `rag_app`)."""
+    """`role` is applied with SET LOCAL ROLE in every transaction (tests use `rag_app`)."""
 
     def __init__(self, dsn: str, *, role: str | None = "rag_app") -> None:
         self._dsn = dsn.replace("postgresql+psycopg://", "postgresql://")
@@ -159,14 +158,8 @@ class SqlPolicyRepository:
         if bound is not None:
             yield bound
             return
-        async with await psycopg.AsyncConnection.connect(
-            self._dsn, row_factory=dict_row
-        ) as conn:  # commits on success, rolls back on any exception
-            if self._role:
-                # The role is a constructor argument composed with psycopg sql.Identifier (quoted
-                # as an identifier), never request input.
-                # nosemgrep
-                await conn.execute(sql.SQL("SET ROLE {}").format(sql.Identifier(self._role)))
+        # commits on success, rolls back on any exception; role is SET LOCAL (ADR-0011)
+        async with tx(self._dsn, role=self._role) as conn:
             yield conn
 
     @staticmethod

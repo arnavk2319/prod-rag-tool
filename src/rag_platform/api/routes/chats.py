@@ -240,6 +240,7 @@ async def _ask(
         if served is not None:
             msg = served
             await _store_exchange(ctx, id, body.content, message_id, msg.content, msg.citations)
+            await ctx.release()  # the trace write below takes its own connection
             await generation.trace_cache_hit(
                 trace_id=trace_id or None,
                 message_id=message_id,
@@ -250,6 +251,9 @@ async def _ask(
                 latency_ms=msg.latency_ms,
             )
             return msg
+    # Retrieval, rerank and the model call can take seconds and open their own connections: give
+    # this request's pooled connection back first (ADR-0011) and take a new one to store.
+    await ctx.release()
     resp = await generation.answer(
         body.content,
         tenant_id=p.tenant_id,
@@ -325,6 +329,7 @@ async def _store_exchange(
     citations: list[ApiCitation],
 ) -> None:
     p = ctx.principal
+    await ctx.reacquire()  # no-op unless the connection was released before generation
     await sql_access.insert_message(
         ctx.conn, p.tenant_id, chat_id, f"u-{uuid.uuid4().hex}", "user", question, []
     )

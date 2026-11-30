@@ -27,7 +27,7 @@ import psycopg
 import structlog
 from psycopg.rows import dict_row
 
-from perf.seed import EMB, ROOT, prepare, target_dsn
+from perf.seed import EMB, ROOT, perf_pool, pool_label, prepare, target_dsn
 from perf.slo import SLO_PATH, thresholds
 
 ROUNDS, CONCURRENCY, PER_WORKER, FOLLOWUPS = 4, 20, 5, 20
@@ -367,6 +367,7 @@ def md(res: dict[str, Any], slo: dict[str, float], rows: list[tuple[str, str, st
         f"{h['load_average_at_end']}; the host is "
         "shared with other work, so latencies include contention",
         f"- Docker memory: {h['docker_memory_gib']} GiB; Postgres: {h['postgres']}",
+        f"- DB connection pool: {h.get('db_pool', 'n/a')}",
         f"- Corpus: {h['corpus']}",
         f"- Workload: {d['questions']} golden questions (acme, employee) x {d['rounds']} rounds, "
         "each a fresh chat through the HTTP routes (auth, DB transaction, cache, trace)",
@@ -510,12 +511,19 @@ def merge_rows(runs: list[list[tuple[str, str, str, str]]]) -> list[tuple[str, s
 
 async def one_run(dsn: str, slo: dict[str, float]) -> dict[str, Any]:
     load_start = [round(x, 1) for x in os.getloadavg()]
+    from rag_platform.adapters._pg import close_pools  # noqa: PLC0415
+
     sizes = prepare(dsn)
+    await perf_pool(dsn)
     timings = Timings()
     res: dict[str, Any] = {"header": header(dsn, sizes)}
+    res["header"]["db_pool"] = pool_label()
     res["header"]["load_average_at_start"] = load_start
-    res["http"] = await http_phase(dsn, timings)
-    res["chain_probes"] = await chain_probes(dsn, timings)
+    try:
+        res["http"] = await http_phase(dsn, timings)
+        res["chain_probes"] = await chain_probes(dsn, timings)
+    finally:
+        await close_pools()
     res["header"]["load_average_at_end"] = [round(x, 1) for x in os.getloadavg()]
     res["verdicts"] = verdicts(res, slo)
     return res
