@@ -24,6 +24,9 @@
   and the models; it was not measured here and no real-model result is claimed.
 - Credentials: seeded users `<role>-<tenant>` (`viewer`, `analyst`, `admin`, `auditor`; tenants `bank-a`, `bank-b`) use
   `SEED_USER_PASSWORD` (see docs/auth.md, including its known limits); Grafana's admin password is `GRAFANA_ADMIN_PASSWORD` in `.env`.
+- Login brute-force guard (`/v1/auth/login`, per client IP and per username, lockout then `429` with `Retry-After`;
+  halved thresholds while Redis is down). Variables and defaults: `LOGIN_MAX_FAILURES_USER=5`,
+  `LOGIN_MAX_FAILURES_IP=20`, `LOGIN_FAILURE_WINDOW_S=300`, `LOGIN_LOCKOUT_S=300`.
 - `make gate` runs the smoke evals and the threshold check. `make clean-clone-test` (scripts/clean_clone_test.sh)
   clones the repo to a temp dir, runs the sequence above on its own compose project and free ports, curls every URL
   and checks that `make clean` leaves nothing behind. `WITH_OBS=1` and `WITH_LLM=1` extend it; see the script header.
@@ -46,3 +49,15 @@ pooled. `DB_POOL_MAX_SIZE` must be at least 2 (1 is unsupported: nested queries 
 Set `DB_POOL_ENABLED=false` to go back to one direct connection per call. Budget:
 `DB_POOL_MAX_SIZE x (API processes + workers)` must stay under Postgres `max_connections` minus the
 owner, MLflow and migration connections. A pool timeout is a 503 `dependency_unavailable` with `Retry-After`.
+
+## Request body cap
+
+The API refuses request bodies over the base64 size of `MAX_UPLOAD_BYTES` plus 64 KiB with 413, by declared `Content-Length` and by counting streamed bytes. Put a reverse proxy in front with the same or a lower body cap and read/idle timeouts: the API cap does not stop a slow-drip sender below the limit.
+
+`MAX_UPLOAD_BYTES` is read at process start: the `content_base64` field limit is fixed at import, so changing it needs a restart.
+
+## Production Redis and database passwords
+
+With `APP_ENV=prod` the API, the ingest worker and the privileged worker's Redis connection refuse to boot when `DATABASE_URL` or `REDIS_URL` has no password.
+The password may be in the userinfo (percent-encoded is decoded) or a `password` query parameter; libpq `passfile` is not supported.
+The bundled `compose.yaml` Redis has no password and is for local use only. Setup and the fix are in `docs/runbook.md`.

@@ -30,6 +30,7 @@ from rag_platform.api.schemas import (
     Job,
     JobState,
     Span,
+    base64_limit,
 )
 from rag_platform.api.security import TenantContext, tenant_session
 from rag_platform.auth.rbac import ADMIN, allows
@@ -94,7 +95,7 @@ def _is_admin(ctx: TenantContext) -> bool:
 
 
 def _decode(body: DocumentCreate, max_bytes: int) -> bytes:
-    if len(body.content_base64) > (max_bytes * 4) // 3 + 8:  # before decoding: no allocation
+    if len(body.content_base64) > base64_limit(max_bytes):  # before decoding: no allocation
         raise PayloadTooLarge(Reason.FILE_TOO_LARGE.value)
     try:
         data = base64.b64decode(body.content_base64, validate=True)

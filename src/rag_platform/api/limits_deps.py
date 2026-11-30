@@ -27,6 +27,10 @@ def build_limits(
         tenant_rpm=s.rate_limit_tenant_rpm,
         daily_token_cap=s.user_daily_token_cap,
         pending_lease_s=ks.idempotency_pending_lease_s,
+        login_max_failures_user=s.login_max_failures_user,
+        login_max_failures_ip=s.login_max_failures_ip,
+        login_window_s=s.login_failure_window_s,
+        login_lockout_s=s.login_lockout_s,
     )
     return limits, AnswerCache(kv, s.cache_ttl_s)
 

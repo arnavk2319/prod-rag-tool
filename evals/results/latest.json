@@ -1974,7 +1974,7 @@
     "tenant_leak": 0
   },
   "header": "mechanism proof, not model quality (provider: fake-extractive)",
-  "inputs_hash": "b0957a6f9b5090b33c2aee96fdff8d8ffa16c18e6cee1673851f67b43bc8734c",
+  "inputs_hash": "c2dc35cc7016513aebe68ca499f79545c073a59a42c340da9b75782fe53c986c",
   "metrics": {
     "chunk_determinism": 1.0,
     "citation_validity": 1.0,

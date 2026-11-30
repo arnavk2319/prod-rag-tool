@@ -532,6 +532,7 @@
             "type": "array"
           },
           "content_base64": {
+            "maxLength": 27962034,
             "title": "Content Base64",
             "type": "string"
           },
