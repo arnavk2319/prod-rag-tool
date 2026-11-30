@@ -100,3 +100,23 @@ async def test_timed_out_version_is_synced_by_the_resync_pass(
 
     monkeypatch.setattr(m, "_client", Client)
     assert await m.register_candidate(make_policy()) == "9"
+
+
+async def test_alias_duplicate_key_race_is_idempotent(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two writers set the same alias on a fresh model: the loser gets a duplicate-key error."""
+
+    class Client:
+        aliases: dict[str, str] = {}
+
+        def set_registered_model_alias(self, name: str, alias: str, version: str) -> None:
+            self.aliases[alias] = version  # the other writer won with the same target
+            raise RuntimeError("duplicate key value violates registered_model_alias_pk")
+
+        def get_model_version_by_alias(self, name: str, alias: str) -> Any:
+            return type("V", (), {"version": self.aliases[alias]})()
+
+    m = MlflowRegistryMirror("http://mlflow.invalid:5000", timeout_s=1.0)
+    monkeypatch.setattr(m, "_client", Client)
+    p = make_policy().model_copy(update={"mlflow_model_version": "7"})
+    assert await m.promote_champion(p) is True
+    assert Client.aliases == {"champion": "7"}

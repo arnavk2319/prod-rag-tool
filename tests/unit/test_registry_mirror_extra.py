@@ -58,6 +58,10 @@ class StubClient:
         self._go("set_registered_model_alias", name, alias, version)
         StubClient.aliases[alias] = version
 
+    def get_model_version_by_alias(self, name: str, alias: str) -> Any:
+        self._go("get_model_version_by_alias", name, alias)
+        return types.SimpleNamespace(version=StubClient.aliases[alias])
+
     def delete_registered_model_alias(self, name: str, alias: str) -> None:
         self._go("delete_registered_model_alias", name, alias)
         StubClient.aliases.pop(alias, None)
@@ -301,3 +305,38 @@ def test_mlflow_knob_defaults_are_safe() -> None:
 
     s = IngestSettings(_env_file=None)  # type: ignore[call-arg]
     assert (s.mlflow_timeout_s, s.mlflow_attempts, s.mlflow_resync_interval_s) == (5.0, 2, 60.0)
+
+
+async def test_alias_duplicate_key_on_same_target_is_idempotent(
+    stub: type[StubClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = {"n": 0}
+    orig = StubClient.set_registered_model_alias
+
+    def lose_race(self: StubClient, name: str, alias: str, version: str) -> None:
+        calls["n"] += 1
+        StubClient.aliases[alias] = version  # the other writer won with the same target
+        raise RuntimeError("duplicate key value violates registered_model_alias_pk")
+
+    monkeypatch.setattr(StubClient, "set_registered_model_alias", lose_race)
+    assert await MlflowRegistryMirror("u").promote_champion(pol(version="4")) is True
+    assert calls["n"] == 1
+    monkeypatch.setattr(StubClient, "set_registered_model_alias", orig)
+
+
+async def test_alias_conflict_with_other_target_is_retried_once(
+    stub: type[StubClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub.aliases["champion"] = "1"
+    orig = StubClient.set_registered_model_alias
+    calls = {"n": 0}
+
+    def flaky(self: StubClient, name: str, alias: str, version: str) -> None:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("duplicate key")
+        orig(self, name, alias, version)
+
+    monkeypatch.setattr(StubClient, "set_registered_model_alias", flaky)
+    assert await MlflowRegistryMirror("u").promote_champion(pol(version="2")) is True
+    assert stub.aliases["champion"] == "2"
