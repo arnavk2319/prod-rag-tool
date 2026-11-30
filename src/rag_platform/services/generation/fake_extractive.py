@@ -20,6 +20,7 @@ SERVED_MODEL = "fake-extractive"
 SERVED_LABEL = "fallback answer, no LLM"
 MIN_OVERLAP = 1
 EXTRA_OVERLAP = 2  # a further passage adds a claim only on a stronger match (multi-part questions)
+EXTRA_RATIO = 0.5  # ...and only if it scores at least this fraction of the best passage (R2-5)
 MAX_CLAIMS = 3
 _STOP = frozenset(
     [
@@ -79,7 +80,12 @@ def answer(question: str, context: Sequence[PackedUnit]) -> FakeAnswer:
         if score >= MIN_OVERLAP:
             hits.append((sent, score, unit))
     hits.sort(key=lambda h: -h[1])  # stable: ties keep unit order
-    keep = [h for i, h in enumerate(hits) if i == 0 or h[1] >= EXTRA_OVERLAP][:MAX_CLAIMS]
+    top = hits[0][1] if hits else 0
+    keep = [
+        h
+        for i, h in enumerate(hits)
+        if i == 0 or (h[1] >= EXTRA_OVERLAP and h[1] >= top * EXTRA_RATIO)
+    ][:MAX_CLAIMS]
     if not keep:
         body = {"answer": "", "claims": [], "abstain": True}
     else:
