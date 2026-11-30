@@ -1446,6 +1446,17 @@
             "title": "Outcome",
             "type": "string"
           },
+          "prompt_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Version"
+          },
           "retrieved": {
             "items": {
               "$ref": "#/components/schemas/RetrievedChunk"
@@ -1471,9 +1482,24 @@
             "title": "Stage Latency",
             "type": "array"
           },
+          "tokens_in": {
+            "default": 0,
+            "title": "Tokens In",
+            "type": "integer"
+          },
+          "tokens_out": {
+            "default": 0,
+            "title": "Tokens Out",
+            "type": "integer"
+          },
           "trace_id": {
             "title": "Trace Id",
             "type": "string"
+          },
+          "usd": {
+            "default": 0.0,
+            "title": "Usd",
+            "type": "number"
           }
         },
         "required": [

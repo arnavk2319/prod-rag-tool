@@ -65,6 +65,9 @@ def trace_detail(row: dict[str, Any], chunk_docs: dict[str, str] | None = None) 
     llm = _dict(row.get("llm"))
     docs = chunk_docs or {}
     chunks = _dict(row.get("retrieval")).get("chunks")
+    prompt = _dict(row.get("versions")).get("prompt")
+    tokens = _dict(row.get("tokens"))
+    usd = tokens.get("usd")
     return TraceDetail(
         **trace_summary(row).model_dump(),
         attempts=[
@@ -97,6 +100,10 @@ def trace_detail(row: dict[str, Any], chunk_docs: dict[str, str] | None = None) 
             for c in chunks or []
             if isinstance(c, dict) and str(c.get("id")) in docs
         ],
+        prompt_version=prompt if isinstance(prompt, str) else None,
+        tokens_in=_num(tokens.get("in")),
+        tokens_out=_num(tokens.get("out")),
+        usd=float(usd) if isinstance(usd, int | float) and not isinstance(usd, bool) else 0.0,
     )
 
 
