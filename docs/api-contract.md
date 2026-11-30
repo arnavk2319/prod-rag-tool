@@ -114,3 +114,17 @@ Four owner-only steps run in the `dbadmin` service, never in the API: the commit
 retention, partition creation (also requested by the ingest worker) and the audit chain check. The API sends a signed
 request over Redis and waits up to `ADMIN_RPC_TIMEOUT_S` (default 20 s). No `dbadmin` heartbeat or Redis down: 503
 `dependency_unavailable` with `Retry-After: 5`. No reply in time: 504. Routes and schemas are unchanged.
+
+## Readiness probe (`GET /readyz`)
+Unauthenticated, unversioned, no tenant data. `200 {"status":"ready"}` when Postgres answers `SELECT 1` with the API's own DSN login
+(no `SET ROLE`); otherwise `503 {"status":"not_ready","checks":{"postgres","redis","dbadmin": "ok"|"fail"}}` with `Retry-After: 5`
+and nothing else (no hostnames, DSNs, versions or exception text; the error class goes to the log). Decision: only
+Postgres fails readiness. Redis down is a designed degraded mode (answer cache miss, in-process limits, ADR-0003) and
+`dbadmin` is needed only by admin writes, which answer 503 themselves (ADR-0010), so pulling the API out of rotation
+for either would turn a partial outage into a full one. They are visible in `rag_readiness_checks_total{dependency,result}`.
+Bounds: each check times out at 0.8 s (all run concurrently), the result is shared for 2 s across concurrent and repeated
+probes, and the route has no rate-limit bucket. `/healthz` stays dependency-free (liveness). Additive change: the 503
+response and its `NotReady` schema are new; the OpenAPI snapshot was regenerated with `scripts/contract_update.py`.
+Cost note: the API opens a fresh Postgres connection per DB call (no pool), so a cache-hit request still pays a connect;
+`/readyz` adds at most 0.5 connections/s however often it is probed, because one real check is shared for 2 s. Measured
+hop costs are in `docs/perf/hops.md`.

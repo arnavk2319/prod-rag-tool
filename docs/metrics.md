@@ -20,6 +20,7 @@ Every metric the dashboard (`observability/grafana/dashboards/overview.json`) an
 | `rag_injection_flagged_total` | counter | stage | injection heuristics hits |
 | `rag_rewrite_failed_total` | counter | reason | follow-up rewrite fallbacks |
 | `rag_trace_write_failed_total` | counter | reason | request_traces write failures |
+| `rag_readiness_checks_total` | counter | dependency, result | `/readyz` real dependency checks (postgres, redis, dbadmin; ok, fail); cached probe hits are not counted |
 
 Labels never carry user text, tenant content or identifiers beyond model and fixed enums.
 

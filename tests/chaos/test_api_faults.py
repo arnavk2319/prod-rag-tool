@@ -29,14 +29,14 @@ from rag_platform.services.generation.service import GenerationService
 from rag_platform.settings import get_settings
 from tests.api.test_chat_db import Env as BaseEnv
 from tests.api.test_chat_db import _docs, _nosleep  # noqa: PLC2701
-from tests.auth_helpers import TENANT_A, bearer
+from tests.auth_helpers import TENANT_A, bearer, lazy_bearer
 from tests.chaos.conftest import Delta
 from tests.chaos.test_kv_faults import ToxicKV
 from tests.chaos.test_llm_faults import FailingTraces
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("dsn")]
 Q = "How much are meals reimbursed per day?"
-VIEWER = bearer("viewer", TENANT_A)
+VIEWER = lazy_bearer("viewer", TENANT_A)
 ERROR_CODES = {
     "unauthenticated", "forbidden", "not_found", "validation_failed", "conflict",
     "rate_limited", "payload_too_large", "dependency_unavailable", "internal_error",

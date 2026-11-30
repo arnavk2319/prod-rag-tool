@@ -288,10 +288,8 @@ async def test_rls_with_empty_string_guc_sees_no_real_tenant(dsn: str) -> None:
             assert (await cur.fetchone())["n"] == 0, stmt  # type: ignore[index]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="DEFECT: no CHECK(tenant_id <> '') and RLS accepts GUC '' so '' is a usable tenant",
-)
+# Closed by migration 0006: CHECK (tenant_id <> '') on every tenant-scoped table, so an empty
+# tenant cannot be written even with the GUC forced to ''.
 async def test_rag_app_cannot_plant_an_empty_string_tenant(dsn: str) -> None:
     seed(dsn, [Doc("p", "refund window x")])
     async with _raw_empty_guc(dsn) as c:

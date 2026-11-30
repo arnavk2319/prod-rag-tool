@@ -73,3 +73,8 @@ DB_POOL_DISCARDS = Counter(
     ["pool", "reason"],  # cancelled | error | not_idle | bad_state | verify_failed
 )
 DISCARD_REASONS = ("cancelled", "error", "not_idle", "bad_state", "verify_failed")
+READINESS_CHECKS = Counter(
+    "rag_readiness_checks_total",
+    "Readiness dependency checks (real checks, not cached probe hits)",
+    ["dependency", "result"],  # postgres | redis | dbadmin ; ok | fail
+)
