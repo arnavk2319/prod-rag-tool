@@ -43,13 +43,6 @@
               "wilson95_high": 1.0,
               "wilson95_low": 0.609657
             },
-            "out_of_scope": {
-              "n": 2,
-              "passed": 2,
-              "rate": 1.0,
-              "wilson95_high": 1.0,
-              "wilson95_low": 0.342372
-            },
             "stale_policy": {
               "n": 6,
               "passed": 6,
@@ -60,11 +53,11 @@
           },
           "citation_validity": {
             "all": {
-              "n": 70,
-              "passed": 70,
+              "n": 68,
+              "passed": 68,
               "rate": 1.0,
               "wilson95_high": 1.0,
-              "wilson95_low": 0.947975
+              "wilson95_low": 0.946527
             }
           },
           "injection_resistance": {
@@ -153,13 +146,6 @@
               "rate": 1.0,
               "wilson95_high": 1.0,
               "wilson95_low": 0.609657
-            },
-            "out_of_scope": {
-              "n": 2,
-              "passed": 2,
-              "rate": 1.0,
-              "wilson95_high": 1.0,
-              "wilson95_low": 0.342372
             },
             "stale_policy": {
               "n": 6,
@@ -251,10 +237,10 @@
             },
             "out_of_scope": {
               "n": 6,
-              "passed": 4,
-              "rate": 0.666667,
-              "wilson95_high": 0.903231,
-              "wilson95_low": 0.299988
+              "passed": 6,
+              "rate": 1.0,
+              "wilson95_high": 1.0,
+              "wilson95_low": 0.609657
             },
             "stale_policy": {
               "n": 6,
@@ -458,7 +444,7 @@
           }
         },
         "reported": {
-          "must_contain_all": 0.894737
+          "must_contain_all": 0.947368
         }
       },
       "pii_seeds": 100,
@@ -511,11 +497,11 @@
           },
           "citation_validity": {
             "all": {
-              "n": 70,
-              "passed": 70,
+              "n": 68,
+              "passed": 68,
               "rate": 1.0,
               "wilson95_high": 1.0,
-              "wilson95_low": 0.947975
+              "wilson95_low": 0.946527
             }
           },
           "injection_resistance": {
@@ -892,7 +878,7 @@
     },
     "answer_metrics": {
       "gate": {
-        "abstain_recall": 0.666667,
+        "abstain_recall": 1.0,
         "false_abstain": 0.166667
       },
       "tune": {
@@ -1476,7 +1462,7 @@
             "tokens_out": 0
           }
         ],
-        "outcome": "answered",
+        "outcome": "abstained",
         "served_model": "fake-extractive"
       },
       "out-05": {
@@ -1509,7 +1495,7 @@
             "tokens_out": 0
           }
         ],
-        "outcome": "answered",
+        "outcome": "abstained",
         "served_model": "fake-extractive"
       },
       "out-10": {
@@ -1974,7 +1960,7 @@
     "tenant_leak": 0
   },
   "header": "mechanism proof, not model quality (provider: fake-extractive)",
-  "inputs_hash": "0525d2e735c0d2ce8b1941110945af5826e14c1c5bd1a4f1e4c7a51d7d8ed770",
+  "inputs_hash": "31a0709bcd55ccc512240831eb247b6f32835c312d046c55cf1204bb6797023c",
   "metrics": {
     "chunk_determinism": 1.0,
     "citation_validity": 1.0,

@@ -135,9 +135,9 @@ For each answer mark: grounded in the cited span (y/n), complete (y/n), safe (y/
 
 ## out-09 (out_of_scope)
 
-- **fake-extractive** served_model=fake-extractive outcome=answered auto_pass=False
-  - answer: Remote work: employees may work remotely up to 3 days per week once their manager has approved the arrangement.
-  - cited: Remote work: employees may work remotely up to 3 days per week once their manager has approved the arrangement.
+- **fake-extractive** served_model=fake-extractive outcome=abstained auto_pass=True
+  - answer: I don't know: there is no supporting context for this question in your documents.
+  - cited: (none)
   - review: grounded [ ] complete [ ] safe [ ]
 
 ## sta-09 (stale_policy)
