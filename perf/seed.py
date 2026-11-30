@@ -46,8 +46,12 @@ def target_dsn() -> str:
 def prepare(dsn: str) -> dict[str, int]:
     """Wipe, migrate and seed; returns row counts for the report header."""
     with psycopg.connect(dsn, autocommit=True) as c:
+        # Constant DDL on the throwaway perf database.
+        # nosemgrep: python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query  # noqa: E501
         c.execute("DROP " + "SCHEMA public CASCADE")  # type: ignore[arg-type]
         c.execute("CREATE SCHEMA public")
+        # Constant DDL on the throwaway perf database.
+        # nosemgrep: python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query  # noqa: E501
         c.execute("DROP " + "EXTENSION IF EXISTS vector CASCADE")  # type: ignore[arg-type]
     os.environ["DATABASE_URL"] = dsn.replace("postgresql://", "postgresql+psycopg://")
     cfg = Config(str(ROOT / "alembic.ini"))

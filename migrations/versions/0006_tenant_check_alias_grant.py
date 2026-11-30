@@ -39,14 +39,24 @@ def _name(table: str) -> str:
 
 def upgrade() -> None:
     for t in TENANT_TABLES:
+        # Identifiers are module constants, no user input.
+        # nosemgrep: python.lang.security.audit.formatted-sql-query.formatted-sql-query, python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query  # noqa: E501
         op.execute(f"ALTER TABLE {t} ADD CONSTRAINT {_name(t)} CHECK (tenant_id <> '') NOT VALID")
+        # Identifiers are module constants, no user input.
+        # nosemgrep: python.lang.security.audit.formatted-sql-query.formatted-sql-query, python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query  # noqa: E501
         op.execute(f"ALTER TABLE {t} VALIDATE CONSTRAINT {_name(t)}")
     op.execute("REVOKE UPDATE ON index_alias FROM rag_app")
+    # Identifiers are module constants, no user input.
+    # nosemgrep: python.lang.security.audit.formatted-sql-query.formatted-sql-query, python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query  # noqa: E501
     op.execute(f"GRANT UPDATE ({ALIAS_COLS}) ON index_alias TO rag_app")
 
 
 def downgrade() -> None:
+    # Identifiers are module constants, no user input.
+    # nosemgrep: python.lang.security.audit.formatted-sql-query.formatted-sql-query, python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query  # noqa: E501
     op.execute(f"REVOKE UPDATE ({ALIAS_COLS}) ON index_alias FROM rag_app")
     op.execute("GRANT UPDATE ON index_alias TO rag_app")
     for t in reversed(TENANT_TABLES):
+        # Identifiers are module constants, no user input.
+        # nosemgrep: python.lang.security.audit.formatted-sql-query.formatted-sql-query, python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query  # noqa: E501
         op.execute(f"ALTER TABLE {t} DROP CONSTRAINT {_name(t)}")

@@ -154,6 +154,8 @@ class SqlHybridSearch:
             async with c.pipeline():  # GUCs + the statement: one network round trip
                 await c.execute(_SET_ITERATIVE)
                 await c.execute(_SET_EF, (str(cfg.hnsw_ef_search),))
+                # HYBRID_SQL is a constant; user values bind via params.
+                # nosemgrep: python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query  # noqa: E501
                 cur = await c.execute(HYBRID_SQL, params)
             row = await cur.fetchone()
         if row is None:  # an aggregate query always yields a row; defensive

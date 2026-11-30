@@ -27,6 +27,8 @@ def call(method: str, path: str, token: str | None = None, body: object = None) 
     if token:
         req.add_header("Authorization", f"Bearer {token}")
     try:
+        # Base URL is the local demo server.
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected  # noqa: E501
         with urllib.request.urlopen(req, timeout=60) as r:  # noqa: S310 - local base URL
             return r.status, json.loads(r.read() or b"{}")
     except urllib.error.HTTPError as e:
