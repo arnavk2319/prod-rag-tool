@@ -46,3 +46,10 @@ pooled. `DB_POOL_MAX_SIZE` must be at least 2 (1 is unsupported: nested queries 
 Set `DB_POOL_ENABLED=false` to go back to one direct connection per call. Budget:
 `DB_POOL_MAX_SIZE x (API processes + workers)` must stay under Postgres `max_connections` minus the
 owner, MLflow and migration connections. A pool timeout is a 503 `dependency_unavailable` with `Retry-After`.
+
+## Production Redis and database passwords
+
+With `APP_ENV=prod` the API refuses to boot when `DATABASE_URL` or `REDIS_URL` has no password
+(`redis://`, `rediss://`; percent-encoded passwords are decoded) or uses a placeholder one. The
+bundled `compose.yaml` Redis has no password and is for local use only. In production run Redis with
+`requirepass` or an ACL user (and `rediss://` for TLS) and set `REDIS_URL=rediss://:<password>@host:6380/0`.
