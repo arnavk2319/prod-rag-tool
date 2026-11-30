@@ -38,7 +38,8 @@ the checker then fails.
 cases, 24 per class: all 66 smoke cases (verbatim, original split, `origin: smoke`) plus 102
 template cases (`origin: template`) whose gold chunks and expected values come from the approved
 `evals/golden/corpus.yaml`. Regenerate with `uv run python -m evals.gen_full` (deterministic; the
-file is not hand edited).
+file is not hand edited). Once `golden/full.yaml` is promoted the generator refuses to write
+(exit 1); tests then compare `gen_full.build()` against the active file.
 
 Split rule: smoke cases keep their smoke split; a template case is `gate` when
 `sha256("full-split-v1:" + id)[0] % 10 < 6`, else `tune`. It depends on the id only. Tuning may read

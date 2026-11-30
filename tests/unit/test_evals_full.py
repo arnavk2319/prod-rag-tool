@@ -5,9 +5,11 @@ from evals import full_run, gen_full
 from evals.lib import REPO_ROOT
 from evals.metrics_retrieval import CLASSES, load_cases, load_corpus
 
+from tests.evals_paths import ACTIVE_FULL
+
 
 def test_full_yaml_matches_generator_and_shape() -> None:
-    p = REPO_ROOT / "evals" / "golden_proposed" / "full.yaml"
+    p = ACTIVE_FULL
     assert json.loads(p.read_text("utf-8")) == json.loads(
         json.dumps(gen_full.build(REPO_ROOT), sort_keys=True)
     )

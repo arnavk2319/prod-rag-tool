@@ -5,6 +5,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+from evals.full_run import full_path
 from evals.lib import REPO_ROOT, golden_dir, thresholds_path
 
 # Flat-layout thresholds (group -> metric -> limit) used by tests that exercise the original
@@ -19,6 +20,7 @@ LEGACY_THRESHOLDS: dict[str, Any] = {
 
 ACTIVE_GOLD = golden_dir(REPO_ROOT)
 ACTIVE_GOLD_REL = ACTIVE_GOLD.relative_to(REPO_ROOT).as_posix()
+ACTIVE_FULL = full_path(REPO_ROOT)  # same resolver the runner uses
 ACTIVE_THRESHOLDS = thresholds_path(REPO_ROOT)
 
 
