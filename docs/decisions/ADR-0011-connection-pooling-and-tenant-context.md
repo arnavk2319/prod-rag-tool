@@ -1,5 +1,5 @@
 # ADR-0011 Connection pooling and tenant context
-Status: proposed
+Status: accepted (approved by the owner on 2026-11-29)
 
 ## Context
 Every database call goes through `adapters/_pg.py::tx`, which opens a new `psycopg.AsyncConnection`, runs
@@ -32,8 +32,8 @@ hit path exists. This ADR therefore does not claim a pool will fix the SLO.
    `psycopg_pool` is not in `pyproject.toml`; `sqlalchemy==2.1.9` is pinned and has `AsyncAdaptedQueuePool`, but
    the repositories use raw psycopg connections with `dict_row`, so SQLAlchemy would add an adapter layer and
    another driver surface for no gain. Choice: **new dependency `psycopg-pool`**, same project as the pinned
-   `psycopg[binary]==3.3.9`; pin the exact 3.3.x release that `uv` resolves against it (expected `3.3.0`; confirm at
-   implementation, record the version in `pyproject.toml` and this ADR). Rejected: PgBouncer (new service, and
+   `psycopg[binary]==3.3.9`; pinned to the exact release `uv` resolved against it: `psycopg-pool==3.3.3` (recorded in
+   `pyproject.toml`). Rejected: PgBouncer (new service, and
    transaction mode needs the same SET LOCAL discipline anyway).
 3. **Tenant context and role are transaction-local only; nothing session-level.** On checkout `tx` does
    `BEGIN`, then `SET LOCAL ROLE rag_app` and `set_config('app.tenant_id', %s, true)`. Commit and rollback both
@@ -109,3 +109,18 @@ hit path exists. This ADR therefore does not claim a pool will fix the SLO.
 - Order: step 0 can run now, in parallel with PR #68. Step 1 starts after #68 merges to `dev`, so
   `worker/privileged.py` and the ingest settings are final, and a test confirms `tx(admin_dsn, role=None)` stays
   unpooled.
+
+## Implementation notes (step 1, as built)
+- `RESET ALL` does not reset `role` or `session_authorization`; the reset runs
+  `RESET ALL; RESET ROLE; RESET SESSION AUTHORIZATION` in one round trip. Verify-on-release stays a CI
+  detector; the reset is what protects production, where verify is off.
+- A business error (`AppError`, for example a 404) inside `tx` does not cost a connection: it is rolled back
+  and probed (login and tenant GUC), and returned only if verifiably clean; anything else is discarded.
+- A request that holds a connection while a nested `tx` needs a second one can deadlock a small pool.
+  `request_slot` admits at most `max_size - 1` such requests. Consequently `DB_POOL_MAX_SIZE=1` is
+  unsupported (nested use waits for the acquire timeout and gets 503). The chat route also releases its
+  connection before generation and before the cache-hit trace write.
+- The pool has no per-checkout `check` callback (a round trip on every request); stale connections after a
+  database restart fail one request each and are replaced (failure-matrix F-79).
+- `open_pool` refuses any login other than `DB_POOL_EXPECTED_USER` (default `rag_svc`), fail closed at boot.
+  Dev DSNs must use the `rag_svc` login or set `DB_POOL_ENABLED=false`.

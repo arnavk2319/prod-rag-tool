@@ -124,3 +124,24 @@ def table_sizes(dsn: str) -> dict[str, int]:
                 "JOIN pg_am a ON a.oid = c.relam WHERE a.amname = 'hnsw'",
             ),
         }
+
+
+async def perf_pool(dsn: str) -> bool:
+    """Open the app connection pool (ADR-0011) unless `PERF_DB_POOL=0`; the pool-off run is the
+    per-call-connect baseline through the same code. Production-like: verify-on-release off."""
+    if os.environ.get("PERF_DB_POOL", "1") == "0":
+        return False
+    from psycopg.conninfo import conninfo_to_dict  # noqa: PLC0415
+
+    from rag_platform.adapters._pg import open_pool  # noqa: PLC0415
+    from rag_platform.db_pool_settings import DbPoolSettings  # noqa: PLC0415
+
+    user = str(conninfo_to_dict(dsn).get("user") or "")
+    cfg = DbPoolSettings(db_pool_expected_user=user, db_pool_verify_on_release=False)
+    return await open_pool(dsn, cfg)
+
+
+def pool_label() -> str:
+    if os.environ.get("PERF_DB_POOL", "1") == "0":
+        return "off (one direct connection per call)"
+    return "on (AsyncConnectionPool min 2, max 10)"

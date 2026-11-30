@@ -153,7 +153,7 @@ Generated from code and config, so it cannot drift from the repository.
 
 **Pinned dependencies** (`pyproject.toml`)
 
-Runtime: `alembic==1.20.1`, `argon2-cffi==25.1.0`, `beautifulsoup4==4.15.0`, `fastapi==0.165.0`, `fastembed==0.9.1`, `httpx==0.29.0`, `mlflow==3.18.0`, `prometheus-client==0.26.0`, `psycopg[binary]==3.3.9`, `pydantic==2.14.4`, `pydantic-settings==2.16.3`, `pyjwt==2.15.1`, `pypdf==7.2.0`, `rapidfuzz==3.14.6`, `redis==8.2.0`, `sqlalchemy==2.1.9`, `structlog==26.1.0`, `uvicorn==0.54.0`
+Runtime: `alembic==1.20.1`, `argon2-cffi==25.1.0`, `beautifulsoup4==4.15.0`, `fastapi==0.165.0`, `fastembed==0.9.1`, `httpx==0.29.0`, `mlflow==3.18.0`, `prometheus-client==0.26.0`, `psycopg-pool==3.3.3`, `psycopg[binary]==3.3.9`, `pydantic==2.14.4`, `pydantic-settings==2.16.3`, `pyjwt==2.15.1`, `pypdf==7.2.0`, `rapidfuzz==3.14.6`, `redis==8.2.0`, `sqlalchemy==2.1.9`, `structlog==26.1.0`, `uvicorn==0.54.0`
 
 Dev: `hypothesis==6.170.17`, `mypy==2.4.1`, `pytest==9.2.0`, `pytest-asyncio==1.5.0`, `ruff==0.17.6`
 <!-- generated:built end -->

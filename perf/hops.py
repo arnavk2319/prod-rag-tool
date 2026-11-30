@@ -33,7 +33,7 @@ import psycopg
 import structlog
 
 from perf.run import build, header, pct, questions
-from perf.seed import ROOT, prepare, target_dsn
+from perf.seed import ROOT, perf_pool, pool_label, prepare, target_dsn
 
 CONDITIONS = ("idle", "concurrent", "stress")
 REPEATS, HITS_SINGLE, CLIENTS, PER_CLIENT = 2, 100, 20, 10
@@ -135,7 +135,7 @@ def hop_table(records: list[dict[str, Any]]) -> dict[str, Any]:
 
 def _classify(query: Any) -> str:
     text = query if isinstance(query, str) else repr(query)
-    if "SET ROLE" in text:
+    if "SET ROLE" in text or "SET LOCAL ROLE" in text:
         return "set_role"
     if "set_config('app.tenant_id'" in text:
         return "set_tenant"
@@ -207,10 +207,32 @@ class Patches:
 
 
 @contextmanager
-def instrumented(named: dict[str, tuple[Any, str]] | None = None) -> Iterator[Patches]:
-    """Patch `psycopg.AsyncConnection.connect` plus the named hops; always restore."""
+def instrumented(
+    named: dict[str, tuple[Any, str]] | None = None, pooled: bool = False
+) -> Iterator[Patches]:
+    """Patch `psycopg.AsyncConnection.connect` (or, with the pool open, the pool checkout and
+    return, so `connect` is the checkout time) plus the named hops; always restore."""
+    from psycopg_pool import AsyncConnectionPool  # noqa: PLC0415
+
     p = Patches()
     orig_connect = psycopg.AsyncConnection.connect
+    orig_get, orig_put = AsyncConnectionPool.getconn, AsyncConnectionPool.putconn
+
+    async def getconn(self: Any, *a: Any, **k: Any) -> Any:
+        rec = CURRENT.get()
+        if rec is None:
+            return await orig_get(self, *a, **k)
+        t = time.perf_counter()
+        conn = await orig_get(self, *a, **k)
+        add(rec, "connect", (time.perf_counter() - t) * 1000)
+        rec["n_conn"] += 1
+        _instrument_conn(conn, rec)
+        return conn
+
+    async def putconn(self: Any, conn: Any, *a: Any, **k: Any) -> Any:
+        for attr in ("execute", "commit", "close"):
+            conn.__dict__.pop(attr, None)  # drop the per-request timing proxies
+        return await orig_put(self, conn, *a, **k)
 
     async def connect(*a: Any, **k: Any) -> Any:
         rec = CURRENT.get()
@@ -224,7 +246,11 @@ def instrumented(named: dict[str, tuple[Any, str]] | None = None) -> Iterator[Pa
         return conn
 
     try:
-        p.set(psycopg.AsyncConnection, "connect", staticmethod(connect))
+        if pooled:
+            p.set(AsyncConnectionPool, "getconn", getconn)
+            p.set(AsyncConnectionPool, "putconn", putconn)
+        else:
+            p.set(psycopg.AsyncConnection, "connect", staticmethod(connect))
         for hop, (owner, name) in (named or {}).items():
             p.set(owner, name, _timed_async(getattr(owner, name), hop))
         yield p
@@ -379,8 +405,10 @@ async def measure(dsn: str) -> dict[str, Any]:
     hdr = header(dsn, sizes)
     hdr["uptime_at_start"] = _sh("uptime")
     run = await hit_path(dsn)
+    use_pool = await perf_pool(dsn)
+    hdr["db_pool"] = pool_label()
     runs: list[dict[str, Any]] = []
-    with instrumented(named_hops()):
+    with instrumented(named_hops(), pooled=use_pool):
         for rep in (1, 2):
             for cond in CONDITIONS:
                 start = _load()
@@ -395,6 +423,9 @@ async def measure(dsn: str) -> dict[str, Any]:
                     "load_at_end": end, "hops": hop_table(records), "gate": gate(records),
                     "_records": records,
                 })  # fmt: skip
+    from rag_platform.adapters._pg import close_pools  # noqa: PLC0415
+
+    await close_pools()
     pooled: dict[str, Any] = {}
     for cond in CONDITIONS:
         recs = [r for x in runs if x["condition"] == cond for r in x["_records"]]
@@ -468,6 +499,7 @@ def markdown(res: dict[str, Any]) -> str:
         "",
         f"- Date (UTC): {h['date_utc']}; machine: {h['machine']}; OS: {h['os']}",
         f"- Docker memory: {h['docker_memory_gib']} GiB; Postgres: {h['postgres']}",
+        f"- DB connection pool: {h.get('db_pool', 'n/a')}",
         f"- Host load is not controlled: `uptime` at start: {h['uptime_at_start']}",
         f"- `uptime` at end: {h['uptime_at_end']}",
         f"- Method: {json.dumps(h['method'])}",
