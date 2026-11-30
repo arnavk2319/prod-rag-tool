@@ -9,8 +9,8 @@ answers, tenant isolation enforced in the database, guardrails with explicit ref
 git clone https://github.com/arnavk2319/prod-rag-tool.git && cd prod-rag-tool
 cp .env.example .env
 make doctor    # checks Docker, free ports and configuration
-make up        # core stack; needs no model download
-make seed      # schema, roles and the synthetic corpus into one committed index version
+make up        # core stack, no model download; first build is slow (about 26 min measured cold)
+make seed      # schema, roles and the synthetic corpus into committed index versions (one per document)
 make demo      # scripted walkthrough: cited answer, abstain, cross-tenant check, rollback
 ```
 
@@ -33,7 +33,9 @@ Stop with `make down`. Setup detail: [docs/running.md](docs/running.md).
 ## Known limitations
 
 - The cache-hit p95 SLO row currently fails, see [docs/perf/results.md](docs/perf/results.md) and [docs/slo.md](docs/slo.md).
-- abstain_recall and false_abstain on the gate split miss their targets; reported, not gated (see `evals/results`).
+- abstain_recall on the gate split misses its target (false_abstain meets its target in the latest full suite run); reported, not gated (see `evals/results`).
+- In fake-extractive mode with the hash embedder, an off-topic or injection-style question can get a weakly related extract instead of an abstain. No system prompt or other-tenant text appeared in observed cases, but the answer is not a refusal ([docs/model-card.md](docs/model-card.md)).
+- The web UI (`web/`) is built into the api image under `/app/web/dist`, but the API does not serve it (`GET /` is 404 JSON). Run it separately, see [docs/running.md](docs/running.md).
 - Safety-layer limits (pattern-based injection list, whitespace-split secrets not redacted): [docs/threat-model.md](docs/threat-model.md).
 - Failure behaviour: [docs/failure-matrix.md](docs/failure-matrix.md).
 - Parked, not built: paid provider opt-in, model router, canary rollout, streaming, S3 and SharePoint connectors, tracing collector and alert delivery.

@@ -11,11 +11,14 @@ import structlog
 from pydantic import ValidationError
 from redis.asyncio import Redis
 from redis.exceptions import ResponseError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from rag_platform.services.ingest.jobs import IngestJob, QueuedJob
 
 _log = structlog.get_logger(__name__)
 _FIELD = "job"
+# The socket read timeout must exceed the XREADGROUP block time, or every idle poll fails.
+SOCKET_TIMEOUT_S = 60.0
 
 
 class RedisJobQueue:
@@ -26,8 +29,11 @@ class RedisJobQueue:
         self._ready = False
 
     @classmethod
-    def from_url(cls, url: str, *, stream: str, group: str) -> "RedisJobQueue":
-        return cls(Redis.from_url(url, decode_responses=True), stream=stream, group=group)
+    def from_url(
+        cls, url: str, *, stream: str, group: str, socket_timeout_s: float = SOCKET_TIMEOUT_S
+    ) -> "RedisJobQueue":
+        client = Redis.from_url(url, decode_responses=True, socket_timeout=socket_timeout_s)
+        return cls(client, stream=stream, group=group)
 
     async def _ensure_group(self) -> None:
         if self._ready:
@@ -62,9 +68,13 @@ class RedisJobQueue:
             if claimed:
                 mid, fields = claimed[0]
             else:
-                got = await self._r.xreadgroup(
-                    self._group, consumer, {self._stream: ">"}, count=1, block=block_ms or None
-                )
+                try:
+                    got = await self._r.xreadgroup(
+                        self._group, consumer, {self._stream: ">"}, count=1,
+                        block=block_ms or None,
+                    )  # fmt: skip
+                except RedisTimeoutError:
+                    return None  # a blocking read that waited out its time: queue is idle
                 if not got:
                     return None
                 entries = cast("list[tuple[str, dict[str, Any]]]", cast("list[Any]", got)[0][1])
