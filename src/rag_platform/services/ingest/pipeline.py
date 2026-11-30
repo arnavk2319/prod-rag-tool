@@ -24,6 +24,7 @@ from typing import Protocol
 import structlog
 
 from rag_platform.domain.documents import DocRow, DocStatus, Document, Outcome
+from rag_platform.domain.errors import Conflict, NotFound, ValidationFailed
 from rag_platform.domain.policy import (
     REBUILD_KINDS,
     ChangeKind,
@@ -213,11 +214,12 @@ class IngestPipeline:
 
         The documents the stale version added (those not in its parent policy) are embedded again
         into a new version `<root>-r<n>`; everything else is copied forward from live. Returns the
-        new version name. Raises NotFound-like RuntimeError when `version` has no policy.
+        new version name. Raises NotFound when `version` has no policy; Conflict or
+        ValidationFailed when a carried document's raw bytes are gone or fail the safety check.
         """
         existing = await self._policies.get_for_version(version)
         if existing is None:
-            raise RuntimeError("version_without_policy")
+            raise NotFound("index version has no policy")
         parent = (
             await self._policies.get(existing.parent_policy_id)
             if existing.parent_policy_id
@@ -373,10 +375,10 @@ class IngestPipeline:
         """Rebuild path: re-parse and re-redact the raw object of an already registered document."""
         data = await self._store.get(row.doc.tenant_id, row.doc.doc_hash)
         if data is None:
-            raise RuntimeError("raw_object_missing")
+            raise Conflict("raw_object_missing")
         d = assess(data, row.doc.title, max_bytes=self._cfg.max_upload_bytes)
         if d.outcome is not IngestOutcome.ACCEPTED:
-            raise RuntimeError("document_no_longer_accepted")
+            raise ValidationFailed("document_no_longer_accepted")
         return d.text
 
     async def _stage(self, version: str, reason: str, new: list[tuple[DocRow, str]]) -> None:
