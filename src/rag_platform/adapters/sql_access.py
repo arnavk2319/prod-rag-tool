@@ -23,7 +23,7 @@ _ID = re.compile(r"[A-Za-z0-9._-]{1,64}")
 async def create_session(conn: Conn, tenant_id: str, user_id: str) -> Row:
     cur = await conn.execute(
         "INSERT INTO chat_sessions (session_id, tenant_id, user_id) VALUES (%s, %s, %s) "
-        "RETURNING session_id, created_at",
+        "RETURNING session_id, created_at, title",
         (f"c-{uuid.uuid4().hex}", tenant_id, user_id),
     )
     return await _one(cur)
@@ -31,7 +31,8 @@ async def create_session(conn: Conn, tenant_id: str, user_id: str) -> Row:
 
 async def list_sessions(conn: Conn, tenant_id: str, user_id: str, limit: int) -> list[Row]:
     cur = await conn.execute(
-        "SELECT session_id, created_at FROM chat_sessions WHERE tenant_id = %s AND user_id = %s "
+        "SELECT session_id, created_at, title FROM chat_sessions "
+        "WHERE tenant_id = %s AND user_id = %s "
         "ORDER BY created_at DESC, session_id LIMIT %s",
         (tenant_id, user_id, limit),
     )
@@ -40,9 +41,21 @@ async def list_sessions(conn: Conn, tenant_id: str, user_id: str, limit: int) ->
 
 async def get_session(conn: Conn, tenant_id: str, user_id: str, session_id: str) -> Row | None:
     cur = await conn.execute(
-        "SELECT session_id, created_at FROM chat_sessions "
+        "SELECT session_id, created_at, title FROM chat_sessions "
         "WHERE session_id = %s AND tenant_id = %s AND user_id = %s",
         (session_id, tenant_id, user_id),
+    )
+    return await cur.fetchone()
+
+
+async def rename_session(
+    conn: Conn, tenant_id: str, user_id: str, session_id: str, title: str
+) -> Row | None:
+    """Set the caller's own chat title (already validated); None when not theirs or missing."""
+    cur = await conn.execute(
+        "UPDATE chat_sessions SET title = %s WHERE session_id = %s AND tenant_id = %s "
+        "AND user_id = %s RETURNING session_id, created_at, title",
+        (title, session_id, tenant_id, user_id),
     )
     return await cur.fetchone()
 

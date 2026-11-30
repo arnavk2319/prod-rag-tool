@@ -114,7 +114,7 @@ Generated from code and config, so it cannot drift from the repository.
 | Vector store and index | Postgres with pgvector (`pgvector/pgvector:0.8.0-pg16`); tables `index_versions`, `index_alias`, `chunks` exist in the schema; the per-partition HNSW index DDL exists, but no index is populated or queried yet |
 | Registry | `registry_pointers` table exists in the schema; nothing writes it yet |
 | Database roles | `rag_app`, `rag_owner`, `rag_svc` |
-| Highest migration revision | `0006` |
+| Highest migration revision | `0007` |
 
 **Settings defaults** (`src/rag_platform/settings.py`, secrets and credentialed URLs omitted)
 
