@@ -13,13 +13,18 @@ import pytest
 from fastapi import Depends, FastAPI
 
 from rag_platform.adapters import sql_audit, sql_flags, sql_version_reads
-from rag_platform.api.admin_deps import get_index_version_service, get_privileged_client
+from rag_platform.api.admin_deps import (
+    get_index_version_service,
+    get_privileged_client,
+    get_stager,
+)
 from rag_platform.api.app import create_app
 from rag_platform.api.security import TenantContext, get_current_principal, tenant_session
 from rag_platform.auth.tokens import Principal
 from rag_platform.domain.errors import Conflict, UpstreamUnavailable
 from rag_platform.services import system_health
 from rag_platform.services.index_versions import GateFailed
+from rag_platform.services.ingest.pipeline import VersionRejected
 
 from ..auth_helpers import TENANT_A, TENANT_B, bearer
 
@@ -46,6 +51,19 @@ class FakeRpc:
         if self.state.get("rpc_down"):
             raise UpstreamUnavailable("privileged worker is not running", retry_after=5)
         return {"checked": 5, "first_bad": self.state.get("bad")}
+
+
+class FakeStager:
+    def __init__(self, state: dict[str, Any]) -> None:
+        self.state = state
+        self.calls: list[str] = []
+
+    async def stage(self, version: str) -> None:
+        self.calls.append(version)
+        if self.state.get("rpc_down"):
+            raise UpstreamUnavailable("privileged worker is not running", retry_after=5)
+        if self.state.get("rejected"):
+            raise VersionRejected("verify_failed")
 
 
 class FakeService:
@@ -77,12 +95,17 @@ def _row(version: str = "v2", parent: str | None = "v1") -> dict[str, Any]:
 @pytest.fixture
 def env(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     state: dict[str, Any] = {"audit": [], "flags": {}, "svc": FakeService(), "live_parent": "v1"}
+    state["stager"] = FakeStager(state)
 
     async def append(conn: Any, **kw: Any) -> int:
         state["audit"].append(kw)
         return len(state["audit"])
 
     async def get_version(conn: Any, v: str) -> dict[str, Any] | None:
+        if v in ("v3", "new-1"):  # exists only once the stager has run (or when pre-staged)
+            if v in state["stager"].calls or v in state.get("staged", ()):
+                return {**_row(v), "status": "staged", "passed": None, "metrics": {}}
+            return None
         return None if v == "missing" else _row(v)
 
     async def list_versions(conn: Any, *, limit: int, cursor: str | None) -> Any:
@@ -131,6 +154,7 @@ def app(env: dict[str, Any]) -> FastAPI:
     application.dependency_overrides[tenant_session] = fake_session
     application.dependency_overrides[get_index_version_service] = lambda: env["svc"]
     application.dependency_overrides[get_privileged_client] = lambda: FakeRpc(env)
+    application.dependency_overrides[get_stager] = lambda: env["stager"]
     return application
 
 
@@ -144,6 +168,7 @@ ROUTES: list[tuple[str, str, dict[str, Any] | None, set[str]]] = [
     ("GET", "/v1/admin/index/versions", None, {"admin", "auditor"}),
     ("POST", "/v1/admin/index/versions/v2/commit", None, {"admin"}),
     ("POST", "/v1/admin/index/versions/v1/rollback", None, {"admin"}),
+    ("POST", "/v1/admin/index/versions/v3/stage", None, {"admin"}),
     ("GET", "/v1/admin/flags/generation_enabled", None, {"admin"}),
     ("PUT", "/v1/admin/flags/generation_enabled", {"value": False}, {"admin"}),
     ("GET", "/v1/admin/audit", None, {"admin", "auditor"}),
@@ -339,3 +364,53 @@ def test_link_uses_public_base_url_and_port_env(monkeypatch: pytest.MonkeyPatch)
         "https://rag.example.com:5555"
     )
     assert system_health.link_for("postgres", "http://localhost:8000") is None
+
+
+async def test_stage_audits_once_and_returns_the_staged_version(
+    client: httpx.AsyncClient, env: dict[str, Any]
+) -> None:
+    r = await client.post(
+        "/v1/admin/index/versions/new-1/stage", headers=bearer("admin", TENANT_B, "root")
+    )
+    assert r.status_code == 200
+    assert r.json()["status"] == "staged" and r.json()["version"] == "new-1"
+    assert env["stager"].calls == ["new-1"]
+    assert [(a["action"], a["target"], a["tenant_id"]) for a in env["audit"]] == [
+        ("admin.index.stage", "new-1", TENANT_B)
+    ]
+
+
+async def test_stage_of_an_existing_staged_version_does_not_restage_or_audit(
+    client: httpx.AsyncClient, env: dict[str, Any]
+) -> None:
+    env["staged"] = {"new-1"}
+    r = await client.post("/v1/admin/index/versions/new-1/stage", headers=bearer("admin"))
+    assert r.status_code == 200 and r.json()["status"] == "staged"
+    assert env["stager"].calls == [] and env["audit"] == []
+
+
+async def test_stage_when_dbadmin_is_down_is_503_without_audit(
+    client: httpx.AsyncClient, env: dict[str, Any]
+) -> None:
+    env["rpc_down"] = True
+    r = await client.post("/v1/admin/index/versions/new-1/stage", headers=bearer("admin"))
+    assert r.status_code == 503 and r.headers["Retry-After"] == "5"
+    assert env["audit"] == []
+
+
+async def test_stage_rejected_by_verify_is_409(
+    client: httpx.AsyncClient, env: dict[str, Any]
+) -> None:
+    env["rejected"] = True
+    r = await client.post("/v1/admin/index/versions/new-1/stage", headers=bearer("admin"))
+    assert r.status_code == 409 and r.json()["error"]["code"] == "conflict"
+    assert env["audit"] == []
+
+
+@pytest.mark.parametrize("bad", ["a" * 65, "x y", "semi;colon"])
+async def test_stage_validates_the_version_name(
+    client: httpx.AsyncClient, env: dict[str, Any], bad: str
+) -> None:
+    r = await client.post(f"/v1/admin/index/versions/{bad}/stage", headers=bearer("admin"))
+    assert r.status_code == 422 and r.json()["error"]["code"] == "validation_failed"
+    assert env["stager"].calls == []

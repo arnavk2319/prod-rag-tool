@@ -176,3 +176,23 @@ async def test_hung_handler_gets_a_coded_reply_and_the_next_call_works() -> None
     assert not reply.ok and reply.code == "dependency_unavailable"
     state["hang"] = False
     assert await _call_with_server(r, srv) == {"checked": 1, "first_bad": None}
+
+
+async def test_ensure_available_refuses_without_heartbeat_or_key_or_redis() -> None:
+    from rag_platform.adapters.redis_privileged_rpc import ALIVE_KEY, PrivilegedClient  # noqa: PLC0415
+    from rag_platform.domain.errors import UpstreamUnavailable  # noqa: PLC0415
+
+    from ..privileged_fakes import FakeRedis  # noqa: PLC0415
+
+    r = FakeRedis()
+    client = PrivilegedClient(r, "k" * 40)  # type: ignore[arg-type]
+    with pytest.raises(UpstreamUnavailable):
+        await client.ensure_available()  # no dbadmin heartbeat
+    r.kv[ALIVE_KEY] = "1"
+    await client.ensure_available()
+    assert r.stream == []  # a check only: nothing was queued
+    r.down = True
+    with pytest.raises(UpstreamUnavailable):
+        await client.ensure_available()
+    with pytest.raises(UpstreamUnavailable):
+        await PrivilegedClient(FakeRedis(), "").ensure_available()  # type: ignore[arg-type]
