@@ -32,7 +32,8 @@ secrets:
 	@./scripts/gen_dev_secrets.sh
 
 up: secrets
-	PROVIDER=$${PROVIDER:-fake} docker compose up -d --build --wait
+	@PROVIDER=$${PROVIDER:-fake} docker compose up -d --build --wait --wait-timeout $${UP_WAIT_TIMEOUT:-900} \
+	  || { echo "make up: a service was not healthy in time. It may still be starting (cold MLflow or a loaded host). Check 'docker compose ps' and 'make urls', or re-run 'make up' to wait again."; exit 1; }
 	@./scripts/urls.sh
 
 # applies the schema as the owner role (local Postgres only); the app connects as rag_svc
