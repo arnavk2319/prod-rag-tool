@@ -75,6 +75,11 @@ class Stager:
         await self._rpc.ensure_available()
         await self._pipeline.stage_version(version, f"admin stage {version}")
 
+    async def rebase(self, version: str) -> str:
+        """Re-stage a stale version on the current live one; returns the new version name."""
+        await self._rpc.ensure_available()
+        return await self._pipeline.rebase(version)
+
 
 @lru_cache
 def _stager() -> Stager:

@@ -16,6 +16,7 @@ from rag_platform.services.ingest.jobs import (
     JobStatus,
     JobStore,
     job_id_for,
+    latest_version_rejected,
     next_attempt,
 )
 from rag_platform.services.ingest.parsers import MAX_UPLOAD_BYTES
@@ -68,6 +69,13 @@ async def submit_upload(
         rerun = status in (JobStatus.FAILED, JobStatus.REJECTED) or (
             status in JobStatus.TERMINAL and doc is not None and doc.status == "retired"
         )
+        if (  # done, but the commit gate rejected its version: stage it again, never a dead job
+            not rerun
+            and status == JobStatus.DONE
+            and policies is not None
+            and await latest_version_rejected(policies, job.job_id)
+        ):
+            rerun = True
         if rerun:
             job = job.model_copy(
                 update={"attempt": await next_attempt(policies, job.job_id) if policies else 0}

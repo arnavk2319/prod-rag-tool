@@ -20,11 +20,11 @@ Row = dict[str, Any]
 _ID = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
 
-async def create_session(conn: Conn, tenant_id: str, user_id: str) -> Row:
+async def create_session(conn: Conn, tenant_id: str, user_id: str, title: str | None = None) -> Row:
     cur = await conn.execute(
-        "INSERT INTO chat_sessions (session_id, tenant_id, user_id) VALUES (%s, %s, %s) "
-        "RETURNING session_id, created_at, title",
-        (f"c-{uuid.uuid4().hex}", tenant_id, user_id),
+        "INSERT INTO chat_sessions (session_id, tenant_id, user_id, title) "
+        "VALUES (%s, %s, %s, %s) RETURNING session_id, created_at, title",
+        (f"c-{uuid.uuid4().hex}", tenant_id, user_id, title),
     )
     return await _one(cur)
 

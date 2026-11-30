@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import logging
+import threading
 from typing import Any
 
 from rag_platform.domain.policy import PipelinePolicy
@@ -10,6 +11,8 @@ from rag_platform.domain.policy import PipelinePolicy
 log = logging.getLogger(__name__)
 MODEL_NAME = "rag-index-policy"
 TAG_REASON_MAX = 100
+SOURCE_SCHEME = "rag-index-policy"
+_create_lock = threading.Lock()  # one creator per process; other processes are handled by re-get
 
 
 def tags_for(p: PipelinePolicy) -> dict[str, str]:
@@ -22,6 +25,35 @@ def tags_for(p: PipelinePolicy) -> dict[str, str]:
         "index_version": p.index_version,
         "reason": p.change_reason[:TAG_REASON_MAX],
     }
+
+
+def source_for(p: PipelinePolicy) -> str:
+    """A URI MLflow 3.x accepts as a model version source; it names the policy, nothing is stored.
+
+    `mlflow-artifacts:/...` is rejected by the server (it requires a run_id), and http(s) is
+    rejected too. A private scheme is accepted and is never dereferenced.
+    """
+    return f"{SOURCE_SCHEME}://policy/{p.policy_id}"
+
+
+def _exists(c: Any) -> bool:
+    with contextlib.suppress(Exception):  # absent (or unreachable; create will then raise)
+        c.get_registered_model(MODEL_NAME)
+        return True
+    return False
+
+
+def _get_or_create_model(c: Any) -> None:
+    """Get the registered model, creating it once. Tolerates a concurrent creator."""
+    if _exists(c):
+        return
+    with _create_lock:
+        if _exists(c):  # another thread may have created it
+            return
+        try:
+            c.create_registered_model(MODEL_NAME)
+        except Exception:  # noqa: BLE001 - lost a race with another process: it must exist now
+            c.get_registered_model(MODEL_NAME)
 
 
 class MlflowRegistryMirror:
@@ -42,13 +74,17 @@ class MlflowRegistryMirror:
     async def register_candidate(self, policy: PipelinePolicy) -> str | None:
         def work() -> str:
             c = self._client()
-            with contextlib.suppress(Exception):  # already exists
-                c.create_registered_model(MODEL_NAME)
-            mv = c.create_model_version(
-                MODEL_NAME, source=f"policy:{policy.policy_id}", tags=tags_for(policy)
-            )
-            c.set_registered_model_alias(MODEL_NAME, "candidate", mv.version)
-            return str(mv.version)
+            _get_or_create_model(c)
+            source = source_for(policy)
+            existing = c.search_model_versions(f"name='{MODEL_NAME}' and source_path='{source}'")
+            if existing:  # retry of an earlier registration: reuse it, no duplicate version
+                version = str(existing[0].version)
+            else:
+                version = str(
+                    c.create_model_version(MODEL_NAME, source=source, tags=tags_for(policy)).version
+                )
+            c.set_registered_model_alias(MODEL_NAME, "candidate", version)
+            return version
 
         try:
             return str(await self._run(work))
