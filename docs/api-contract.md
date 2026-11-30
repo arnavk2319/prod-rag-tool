@@ -80,8 +80,9 @@ Known limits (T-027, for the reviewer and the human):
   audit row is written on the request transaction. A failure between the two leaves a committed
   swap with only the policy-level audit row (`policy.commit` / `policy.rollback`, written inside the
   swap transaction). The rollback target check is not atomic with the swap.
-- Deferred: the chat kill-switch test (needs T-024, `create_message` is a stub) and audit rows for
-  registry pointer changes (`put_registry_pointers` is still 501).
+- Deferred: audit rows for registry pointer changes (`put_registry_pointers` is implemented, but
+  whether it writes an audit row has not been verified here). The chat kill-switch test now exists
+  (`tests/api/test_chat_db.py::test_kill_switch_stops_generation`) and `create_message` is implemented.
 
 ## Chat, trace, config and chunk API (T-024)
 
