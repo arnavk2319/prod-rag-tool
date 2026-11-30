@@ -140,6 +140,7 @@ def test_boot_guard_checks_the_key_only_in_prod() -> None:
     prod = Settings(
         app_env="prod", provider="real", jwt_signing_key="j" * 40,
         database_url="postgresql+psycopg://rag:s3cure-Xy9zQ@db:5432/rag",
+        redis_url="redis://:r3dis-Kp8wLm@cache:6379/0",
     )  # fmt: skip
     base = {"SEED_USER_PASSWORD": "a-long-unique-seed-password"}
     for bad in ("", po.DEV_HMAC_KEY, "short"):
