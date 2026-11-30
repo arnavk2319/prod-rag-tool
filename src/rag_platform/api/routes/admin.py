@@ -53,7 +53,7 @@ from rag_platform.domain.errors import (
 from rag_platform.domain.privileged_ops import OP_VERIFY, VERSION_RE
 from rag_platform.ingest_settings import get_ingest_settings
 from rag_platform.services import system_health
-from rag_platform.services.index_versions import GateFailed
+from rag_platform.services.index_versions import GateFailed, StaleVersion
 from rag_platform.services.ingest.jobs import IngestJob
 from rag_platform.services.ingest.parsers import sniff
 from rag_platform.services.ingest.pipeline import VersionRejected
@@ -84,6 +84,7 @@ def _filename_for(data: bytes) -> str:
 _log = structlog.get_logger(__name__)
 router = APIRouter(prefix="/v1/admin", tags=["admin"])
 Ctx = Annotated[TenantContext, Depends(tenant_session)]
+_MAX_REBASES = 3  # concurrent commits can move the live version again while re-staging
 _STATUS = {"rejected": IndexVersionStatus.failed}
 
 
@@ -175,19 +176,42 @@ async def stage_index_version(version: str, ctx: Ctx, stager: StagerDep) -> Inde
     "/index/versions/{version}/commit",
     **spec("commit_index_version", IndexVersion, summary="Commit a staged version (gate passed)"),
 )
-async def commit_index_version(version: str, ctx: Ctx, svc: VersionService) -> IndexVersion:
+async def commit_index_version(
+    version: str, ctx: Ctx, svc: VersionService, stager: StagerDep
+) -> IndexVersion:
     """Gate, then one atomic alias swap (IndexVersionService). A failed gate is a 409 and the
     alias is untouched; the rejection is still audited."""
+    # The docstring is part of the frozen OpenAPI text. A version staged before another one went
+    # live is re-staged on the live version first (a new `-r<n>` version); that is what gets
+    # committed and returned, so every accepted upload can become live.
     if await sql_version_reads.get_version(ctx.conn, version) is None:
         raise NotFound("index version not found")
-    try:
-        await svc.commit(version, actor=ctx.principal.user_id)
-    except GateFailed as exc:
-        await _audit(ctx, "admin.index.commit_rejected", version, reason="data_gate_failed")
-        await ctx.conn.commit()  # keep the row although the 409 aborts the request
-        raise exc
-    await _audit(ctx, "admin.index.commit", version)
-    return await _read_version(ctx, version)
+    target = version
+    for attempt in range(_MAX_REBASES + 1):
+        try:
+            await svc.commit(target, actor=ctx.principal.user_id)
+            break
+        except GateFailed as exc:
+            await _audit(ctx, "admin.index.commit_rejected", target, reason="data_gate_failed")
+            await ctx.conn.commit()  # keep the row although the 409 aborts the request
+            raise exc
+        except StaleVersion:
+            if attempt == _MAX_REBASES:
+                raise
+            await ctx.release()  # no pooled connection is held while the (slow) re-stage runs
+            try:
+                async with asyncio.timeout(get_ingest_settings().admin_stage_timeout_s):
+                    target = await stager.rebase(target)
+            except TimeoutError as exc:
+                raise UpstreamTimeout("re-staging did not finish in time") from exc
+            except VersionRejected as exc:
+                raise Conflict("index version failed verification") from exc
+            await ctx.reacquire()
+    if target != version:
+        await _audit(ctx, "admin.index.commit", target, rebased_from=version)
+    else:
+        await _audit(ctx, "admin.index.commit", target)
+    return await _read_version(ctx, target)
 
 
 @router.post(

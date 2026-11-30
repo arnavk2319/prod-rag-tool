@@ -21,9 +21,9 @@ from rag_platform.api.admin_deps import (
 from rag_platform.api.app import create_app
 from rag_platform.api.security import TenantContext, get_current_principal, tenant_session
 from rag_platform.auth.tokens import Principal
-from rag_platform.domain.errors import Conflict, UpstreamUnavailable
+from rag_platform.domain.errors import Conflict, UpstreamTimeout, UpstreamUnavailable
 from rag_platform.services import system_health
-from rag_platform.services.index_versions import GateFailed
+from rag_platform.services.index_versions import GateFailed, StaleVersion
 from rag_platform.services.ingest.pipeline import VersionRejected
 
 from ..auth_helpers import TENANT_A, TENANT_B, bearer
@@ -57,6 +57,7 @@ class FakeStager:
     def __init__(self, state: dict[str, Any]) -> None:
         self.state = state
         self.calls: list[str] = []
+        self.rebases: list[str] = []
 
     async def stage(self, version: str) -> None:
         self.calls.append(version)
@@ -65,14 +66,27 @@ class FakeStager:
         if self.state.get("rejected"):
             raise VersionRejected("verify_failed")
 
+    async def rebase(self, version: str) -> str:
+        self.rebases.append(version)
+        if self.state.get("rebase_error"):
+            raise self.state["rebase_error"]
+        root = version.split("-r")[0]
+        return f"{root}-r{len(self.rebases)}"
+
 
 class FakeService:
     def __init__(self) -> None:
         self.calls: list[tuple[str, str]] = []
+        self.versions: list[str] = []
         self.fail_gate = False
+        self.stale = 0  # the next N commits raise StaleVersion
 
     async def commit(self, version: str, *, actor: str = "") -> Any:
         self.calls.append(("commit", actor))
+        self.versions.append(version)
+        if self.stale > 0:
+            self.stale -= 1
+            raise StaleVersion("the live version moved since this version was built")
         if self.fail_gate:
             raise GateFailed("index data gate failed: row_parity", details={"self_retrieval": 0.5})
         return object()
@@ -414,3 +428,45 @@ async def test_stage_validates_the_version_name(
     r = await client.post(f"/v1/admin/index/versions/{bad}/stage", headers=bearer("admin"))
     assert r.status_code == 422 and r.json()["error"]["code"] == "validation_failed"
     assert env["stager"].calls == []
+
+
+async def test_commit_of_a_stale_version_is_rebased_and_audited(
+    client: httpx.AsyncClient, env: dict[str, Any]
+) -> None:
+    env["svc"].stale = 1
+    r = await client.post("/v1/admin/index/versions/v2/commit", headers=bearer("admin"))
+    assert r.status_code == 200
+    assert r.json()["version"] == "v2-r1"
+    assert env["stager"].rebases == ["v2"]
+    assert env["svc"].versions == ["v2", "v2-r1"]
+    row = env["audit"][-1]
+    assert (row["action"], row["target"]) == ("admin.index.commit", "v2-r1")
+    assert row["detail"] == {"rebased_from": "v2"}
+
+
+async def test_commit_gives_up_after_three_rebases_with_a_409(
+    client: httpx.AsyncClient, env: dict[str, Any]
+) -> None:
+    env["svc"].stale = 4
+    r = await client.post("/v1/admin/index/versions/v2/commit", headers=bearer("admin"))
+    assert r.status_code == 409
+    assert len(env["stager"].rebases) == 3
+    assert env["svc"].versions == ["v2", "v2-r1", "v2-r2", "v2-r3"]
+    assert not any(a["action"] == "admin.index.commit" for a in env["audit"])
+
+
+async def test_rebase_failing_verification_is_a_409(
+    client: httpx.AsyncClient, env: dict[str, Any]
+) -> None:
+    env["svc"].stale = 1
+    env["stager"].state["rebase_error"] = VersionRejected("verify_failed")
+    r = await client.post("/v1/admin/index/versions/v2/commit", headers=bearer("admin"))
+    assert r.status_code == 409
+    assert env["stager"].rebases == ["v2"]
+
+
+async def test_rebase_timeout_maps_to_a_504(client: httpx.AsyncClient, env: dict[str, Any]) -> None:
+    env["svc"].stale = 1
+    env["stager"].state["rebase_error"] = TimeoutError()
+    r = await client.post("/v1/admin/index/versions/v2/commit", headers=bearer("admin"))
+    assert r.status_code == UpstreamTimeout.status_code

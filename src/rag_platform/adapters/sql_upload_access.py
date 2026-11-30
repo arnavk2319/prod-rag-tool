@@ -20,7 +20,13 @@ _JOB_DOC_STATUS = (
     "CASE j.status WHEN 'queued' THEN 'received' WHEN 'running' THEN 'parsing' "
     "WHEN 'done' THEN 'live' WHEN 'quarantined' THEN 'quarantined' ELSE 'failed' END"
 )
-_DOC_STATUS = "CASE d.status WHEN 'active' THEN 'live' ELSE 'failed' END"
+# `live` only when the live index version holds the document; an active document whose version is
+# staged but not committed (or whose commit failed) reports `indexing`, never `live`.
+_DOC_STATUS = (
+    "CASE WHEN d.status <> 'active' THEN 'failed' WHEN EXISTS (SELECT 1 FROM index_alias a "
+    "JOIN parent_chunks pc ON pc.index_version = a.index_version AND pc.tenant_id = d.tenant_id "
+    "AND pc.doc_id = d.doc_id WHERE a.alias = 'live') THEN 'live' ELSE 'indexing' END"
+)
 # Readable live document: latest version, non-empty subset of the caller's labels.
 _LIVE = (
     "SELECT d.doc_id, d.title, " + _DOC_STATUS + " AS status, d.acl_labels, d.effective_date, "
