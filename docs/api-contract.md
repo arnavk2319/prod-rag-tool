@@ -20,6 +20,7 @@ Additive optional fields stay in `/v1`. Removals or semantic changes need `/v2`.
 ## Conventions
 
 - Errors: `{error:{code,message,request_id,details?}}`; `429` carries an integer `Retry-After` header.
+- `POST /auth/login` is unauthenticated but rate limited per client IP and per username: repeated failures lock the IP or the username and answer `429 rate_limited` with `Retry-After` (a 429 for unknown and known usernames alike; a wrong password or unknown user is the same `401`).
 - Headers: `Authorization: Bearer` on authenticated routes, `X-Request-ID` accepted and echoed, `Idempotency-Key` (optional) on `create_document`, `create_chat`, `create_message`. Idempotency and `Authorization` are declared in the contract but not yet enforced; stubs answer 501 without credentials.
 - Lists: `limit` (default 50, max 200) and `cursor`; response `{items, next_cursor}`.
 - Request body cap: a body over the base64 size of the max upload (`MAX_UPLOAD_BYTES`, default 20 MiB) plus 64 KiB is refused `413 payload_too_large` (`file_too_large`) before it is parsed. A declared `Content-Length` is checked first; a chunked body is counted as it streams. A `content_base64` field over its `maxLength` (the same base64 bound) is also 413, not 422. The error body never echoes request content. Keep a reverse proxy cap at or below the same size.

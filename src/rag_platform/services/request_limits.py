@@ -11,12 +11,13 @@ import json
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Any
 
 import structlog
 
 from rag_platform.domain.errors import Conflict, RateLimited
-from rag_platform.domain.kv import ResilientKV
+from rag_platform.domain.kv import KV, ResilientKV
 from rag_platform.metrics import LIMIT_REJECTED
 
 log = structlog.get_logger()
@@ -27,6 +28,14 @@ _DEGRADED_FACTOR = 2  # in-process limits are this many times stricter
 
 def _h(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()[:16]
+
+
+async def _incr(key: str, ex: int, r: KV) -> int:
+    return await r.incrby(key, 1, ex)
+
+
+async def _lock(key: str, until: str, ex: int, r: KV) -> bool:
+    return await r.set(f"{key}:lock", until, ex)
 
 
 def _utc_now() -> datetime:
@@ -42,6 +51,10 @@ class RequestLimits:
         tenant_rpm: int,
         daily_token_cap: int,
         pending_lease_s: int = 60,
+        login_max_failures_user: int = 5,
+        login_max_failures_ip: int = 20,
+        login_window_s: int = 300,
+        login_lockout_s: int = 300,
         now: Callable[[], datetime] = _utc_now,
     ) -> None:
         self._kv = kv
@@ -49,6 +62,9 @@ class RequestLimits:
         self._tenant_rpm = tenant_rpm
         self._cap = daily_token_cap
         self._now = now
+        self._login_max = {"login_user": login_max_failures_user, "login_ip": login_max_failures_ip}
+        self._login_window = login_window_s
+        self._login_lockout = login_lockout_s
         self._lease = pending_lease_s
         self._proc = uuid.uuid4().hex[:8]
         self._inflight: dict[str, str] = {}  # idem key -> token of requests running here
@@ -85,6 +101,70 @@ class RequestLimits:
         allowed, wait = await self._take(f"rl:t:{tenant_id}", self._tenant_rpm)
         if not allowed:
             raise self._reject("tenant_rate", tenant_id, user_id, wait)
+
+    # --- login brute-force guard ---------------------------------------------------------------
+
+    def _login_keys(self, client_ip: str, username: str) -> dict[str, str]:
+        return {
+            "login_ip": f"lg:ip:{_h(client_ip)}",
+            "login_user": f"lg:u:{_h(username.strip().casefold())}",
+        }
+
+    async def _login_locked_until(self, key: str) -> float:
+        ok, val = await self._kv.try_primary(lambda r: r.get(f"{key}:lock"))
+        held = [val] if ok else []
+        held.append(await self._kv.local.get(f"local:{key}:lock"))  # set only while Redis is down
+        return max((float(v) for v in held if v), default=0.0)
+
+    async def check_login(self, client_ip: str, username: str) -> None:
+        """Raise RateLimited before any password work when this IP or username is locked out.
+
+        Same answer whether or not the username exists: the buckets are keyed by a hash of the
+        submitted text, and the lockout is checked before the user store is read."""
+        now = self._now().timestamp()
+        for reason, key in self._login_keys(client_ip, username).items():
+            until = await self._login_locked_until(key)
+            if until > now:
+                self._log_login(reason, client_ip, username, int(until - now) + 1)
+                LIMIT_REJECTED.labels(reason=reason).inc()
+                raise RateLimited(
+                    "too many requests",
+                    retry_after=max(1, int(until - now) + 1),
+                    details={"reason": reason},
+                )
+
+    async def record_login_failure(self, client_ip: str, username: str) -> None:
+        """Count one failed attempt per bucket; at the threshold start a lockout. While Redis is
+        down the in-process counters use half the threshold (stricter, never open)."""
+        for reason, key in self._login_keys(client_ip, username).items():
+            limit = self._login_max[reason]
+            ok, n = await self._kv.try_primary(partial(_incr, key, self._login_window))
+            store, prefix = (None, "") if ok else (self._kv.local, "local:")
+            if store is not None:
+                limit = max(1, limit // _DEGRADED_FACTOR)
+                n = await store.incrby(f"{prefix}{key}", 1, self._login_window)
+            if n >= limit:
+                until = f"{self._now().timestamp() + self._login_lockout:.3f}"
+                if ok:
+                    await self._kv.try_primary(partial(_lock, key, until, self._login_lockout))
+                else:
+                    await self._kv.local.set(f"local:{key}:lock", until, self._login_lockout)
+
+    async def clear_login_user(self, client_ip: str, username: str) -> None:
+        """A correct password resets that username's failure count (never the IP's)."""
+        key = self._login_keys(client_ip, username)["login_user"]
+        await self._kv.try_primary(lambda r: r.delete(key))
+        await self._kv.local.delete(f"local:{key}")
+
+    def _log_login(self, reason: str, client_ip: str, username: str, retry_after: int) -> None:
+        log.warning(
+            "login_limited",
+            reason=reason,
+            ip_hash=_h(client_ip),
+            user_hash=_h(username.strip().casefold()),
+            retry_after=retry_after,
+            degraded=self._kv.degraded,
+        )
 
     # --- daily token cap ---------------------------------------------------------------------
 
