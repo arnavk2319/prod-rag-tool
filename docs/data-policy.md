@@ -55,6 +55,7 @@ Re-uploading after a delete reactivates the document in a new version
 another user's, another tenant's and unknown ids all answer the same 404. Request traces are kept (ids, scores and
 numbers, no question or answer text) but can no longer be opened through the chat. The answer cache entries hold no chat reference (key: tenant, roles, labels, index, prompt, chain, question) and expire by TTL.
 Message idempotency is a Redis/KV reservation (key tenant, user and a hash of the `Idempotency-Key`; a lease of `IDEMPOTENCY_PENDING_LEASE_S` while the request runs), not the `idempotency_keys` table. Once the request is done the entry stores the response, which names the chat id and carries the answer, until its TTL (24 hours). Delete does not purge it. A retry into a deleted chat gets 404 because the chat existence check runs before `idem_begin`, so the stored response is never replayed.
+Chat titles (`chat_sessions.title`, set by `PATCH /v1/chats/{id}`) are user text stored per chat, shown to the owner only, never logged, never used in prompts, and deleted with the chat (the row goes, so there is no separate copy). Tests: `tests/api/test_chat_rename.py`.
 Tests: `tests/api/test_chat_delete.py`, `tests/chaos/test_chat_delete_faults.py`.
 
 ## Logs and traces
@@ -84,7 +85,7 @@ asserts none reach logs or `/metrics`. Other coverage is per component, as liste
 
 ## Not covered
 
-- API operator actions that are 501 stubs: document delete, quarantine list, release and delete, stage index version, chat rename. Quarantined documents cannot yet be released or deleted through the API.
+- API operator actions that are 501 stubs: document delete, quarantine list, release and delete, stage index version. Quarantined documents cannot yet be released or deleted through the API.
 - Real personal data: person-name redaction, data subject requests, regional residency, encryption at rest.
 - Deleting text from retained older index versions before they age out, from backups, or from the answer cache.
 - A per-tenant platform admin: versions, the alias and flags are global ([api-contract.md](api-contract.md)).

@@ -1,17 +1,17 @@
 """Chats, messages and per-message traces."""
 
 import time
+import unicodedata
 import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import JSONResponse
 
 from rag_platform.adapters import sql_access, sql_flags, sql_version_reads
 from rag_platform.api.chat_deps import Generation
 from rag_platform.api.limits_deps import Cache, Limits
-from rag_platform.api.routes._common import Cursor, Limit, not_implemented, spec
+from rag_platform.api.routes._common import Cursor, Limit, spec
 from rag_platform.api.routes.traces import detail_for
 from rag_platform.api.schemas import (
     ActionResult,
@@ -42,11 +42,28 @@ router = APIRouter(prefix="/v1", tags=["chats"])
 Ctx = Annotated[TenantContext, Depends(tenant_session)]
 
 
+def clean_title(raw: str) -> str:
+    """A chat title is untrusted text shown to its owner only: trimmed, plain, never a prompt input.
+
+    Control, format (zero-width, bidi marks and overrides) and line/paragraph separator characters
+    are refused rather than stripped, so what is stored is exactly what the client sent, trimmed.
+    The message is fixed: it never echoes the title.
+    """
+    title = raw.strip()
+    if (
+        not title
+        or len(title) > 200
+        or any(unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp") for c in title)
+    ):
+        raise ValidationFailed("title is not valid")
+    return title
+
+
 def _chat(row: dict[str, Any], title: str | None = None) -> Chat:
-    # chat_sessions has no title or updated_at column yet (T-026); title is a fixed placeholder
+    # no updated_at column: it mirrors created_at. NULL title means never renamed
     return Chat(
         id=row["session_id"],
-        title=title or "New chat",
+        title=title or row.get("title") or "New chat",
         created_at=row["created_at"],
         updated_at=row["created_at"],
     )
@@ -86,8 +103,17 @@ async def get_chat(id: str, ctx: Ctx) -> ChatDetail:
 
 
 @router.patch("/chats/{id}", **spec("update_chat", Chat, summary="Rename a chat"))
-async def update_chat(id: str, body: ChatUpdate, request: Request) -> JSONResponse:
-    return not_implemented(request)
+async def update_chat(id: str, body: ChatUpdate, ctx: Ctx) -> Chat:
+    p = ctx.principal
+    # Owner only. Not yours, another tenant's (RLS plus the tenant predicate) and missing agree.
+    # Same title again is fine (idempotent). Nothing is logged: the title is user text.
+    row = await sql_access.rename_session(
+        ctx.conn, p.tenant_id, p.user_id, id, clean_title(body.title)
+    )
+    if row is None:
+        raise NotFound("chat not found")
+    await ctx.conn.commit()
+    return _chat(row)
 
 
 @router.delete("/chats/{id}", **spec("delete_chat", ActionResult, summary="Delete a chat"))
