@@ -65,7 +65,7 @@ ROWS: dict[str, tuple[str, str | None]] = {
     ),
     "chat_sessions": (
         "INSERT INTO chat_sessions (session_id, tenant_id, user_id) VALUES (%(k)s, %(t)s, 'u')",
-        "UPDATE chat_sessions SET user_id = 'v'",
+        "UPDATE chat_sessions SET title = 'v'",
     ),
     "chat_messages": (
         "INSERT INTO chat_messages (message_id, session_id, tenant_id, role, content) "
