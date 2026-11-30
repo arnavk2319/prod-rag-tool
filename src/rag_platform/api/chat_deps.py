@@ -43,7 +43,7 @@ def _service() -> GenerationService:
     )  # fmt: skip
     return GenerationService(
         retrieval,
-        build_llm_client(),
+        build_llm_client(provider_mode=s.provider),
         policies=SqlPolicyRepository(s.database_url),
         traces=SqlTraceWriter(s.database_url),
         pointers=_pointer_cache(s.database_url),

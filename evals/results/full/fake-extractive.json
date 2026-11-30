@@ -3795,7 +3795,7 @@
     }
   },
   "header": "mechanism proof, not model quality (provider: fake-extractive)",
-  "inputs_hash": "65289b1973add5b619f85119781c74d87b486874756ffb6e7f6a5537d5293375",
+  "inputs_hash": "14341002f85cd5870cf5610456825fb19c9e336666f8f987aab700e567ff2cea",
   "kind": "fake-extractive",
   "model": "fake-extractive",
   "note": "Below-threshold metrics are reported as failing, never tuned. Per-case `served_model` is 'none' when no model answered (abstention before generation). For the fake-only chain fallback_rate (1.0), latency (0) and token figures are trivial by construction and are not a quality signal.",
