@@ -55,3 +55,8 @@ LIMIT_REJECTED = Counter(
     "Requests refused with 429 by a rate limit or the daily token cap",
     ["reason"],  # user_rate | tenant_rate | token_cap
 )
+READINESS_CHECKS = Counter(
+    "rag_readiness_checks_total",
+    "Readiness dependency checks (real checks, not cached probe hits)",
+    ["dependency", "result"],  # postgres | redis | dbadmin ; ok | fail
+)

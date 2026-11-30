@@ -379,3 +379,8 @@ class SystemHealth(BaseModel):
 
 class HealthStatus(BaseModel):
     status: str
+
+
+class NotReady(BaseModel):
+    status: str
+    checks: dict[str, str]

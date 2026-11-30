@@ -1080,6 +1080,27 @@
         "title": "MessageCreate",
         "type": "object"
       },
+      "NotReady": {
+        "properties": {
+          "checks": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Checks",
+            "type": "object"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "checks"
+        ],
+        "title": "NotReady",
+        "type": "object"
+      },
       "PolicySummary": {
         "description": "Pipeline policy of an index version (ADR-0006); read from Postgres, no document content.",
         "properties": {
@@ -2080,6 +2101,7 @@
     },
     "/readyz": {
       "get": {
+        "description": "200 only when Postgres answers; Redis and dbadmin failures degrade, they do not fail.",
         "operationId": "readyz",
         "parameters": [
           {
@@ -2293,12 +2315,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
+                  "$ref": "#/components/schemas/NotReady"
                 }
               }
             },
-            "description": "Dependency unavailable",
+            "description": "Postgres is unreachable; the body names only ok or fail per dependency",
             "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before probing again",
+                "schema": {
+                  "type": "integer"
+                }
+              },
               "X-Request-ID": {
                 "description": "Request id (echo of the request header, or generated)",
                 "schema": {
