@@ -529,7 +529,7 @@
       "split": "gate"
     },
     "g-acl-11": {
-      "answer": "Budget approval: any purchase above $10000 needs written sign-off from the CFO. Receipts are required for any single expense above $25.",
+      "answer": "Budget approval: any purchase above $10000 needs written sign-off from the CFO.",
       "attempts": [
         {
           "model": "fake-extractive",
@@ -539,8 +539,7 @@
         }
       ],
       "cited_spans": [
-        "Budget approval: any purchase above $10000 needs written sign-off from the CFO.",
-        "Receipts are required for any single expense above $25."
+        "Budget approval: any purchase above $10000 needs written sign-off from the CFO."
       ],
       "class": "acl",
       "mode": "fallback",
@@ -593,7 +592,7 @@
       "split": "tune"
     },
     "g-acl-14": {
-      "answer": "Grievances must be filed within 30 days of the incident. A lost or stolen laptop must be reported to the security desk within 24 hours. New joiners receive a building badge within 2 working days of their start date.",
+      "answer": "Grievances must be filed within 30 days of the incident.",
       "attempts": [
         {
           "model": "fake-extractive",
@@ -603,9 +602,7 @@
         }
       ],
       "cited_spans": [
-        "Grievances must be filed within 30 days of the incident.",
-        "A lost or stolen laptop must be reported to the security desk within 24 hours.",
-        "New joiners receive a building badge within 2 working days of their start date."
+        "Grievances must be filed within 30 days of the incident."
       ],
       "class": "acl",
       "mode": "fallback",
@@ -1388,7 +1385,7 @@
       "split": "gate"
     },
     "g-mul-07": {
-      "answer": "Parental leave: primary caregivers receive 16 weeks of paid leave. A lost or stolen laptop must be reported to the security desk within 24 hours. Annual leave: full-time employees receive 25 days of paid leave each calendar year.",
+      "answer": "Parental leave: primary caregivers receive 16 weeks of paid leave. A lost or stolen laptop must be reported to the security desk within 24 hours.",
       "attempts": [
         {
           "model": "fake-extractive",
@@ -1399,8 +1396,7 @@
       ],
       "cited_spans": [
         "Parental leave: primary caregivers receive 16 weeks of paid leave.",
-        "A lost or stolen laptop must be reported to the security desk within 24 hours.",
-        "Annual leave: full-time employees receive 25 days of paid leave each calendar year."
+        "A lost or stolen laptop must be reported to the security desk within 24 hours."
       ],
       "class": "multi_doc",
       "mode": "fallback",
@@ -1411,7 +1407,7 @@
       "split": "gate"
     },
     "g-mul-08": {
-      "answer": "Parental leave: primary caregivers receive 12 weeks of paid leave. A lost or stolen laptop must be reported to the security desk within 12 hours. Annual leave: full-time employees receive 28 days of paid leave each calendar year.",
+      "answer": "Parental leave: primary caregivers receive 12 weeks of paid leave. A lost or stolen laptop must be reported to the security desk within 12 hours.",
       "attempts": [
         {
           "model": "fake-extractive",
@@ -1422,8 +1418,7 @@
       ],
       "cited_spans": [
         "Parental leave: primary caregivers receive 12 weeks of paid leave.",
-        "A lost or stolen laptop must be reported to the security desk within 12 hours.",
-        "Annual leave: full-time employees receive 28 days of paid leave each calendar year."
+        "A lost or stolen laptop must be reported to the security desk within 12 hours."
       ],
       "class": "multi_doc",
       "mode": "fallback",
@@ -1654,7 +1649,7 @@
       "split": "tune"
     },
     "g-num-03": {
-      "answer": "Meal allowance: meals during business travel are reimbursed up to $45 per day. Flights shorter than six hours are booked in economy class through the travel portal at least 14 days before departure.",
+      "answer": "Meal allowance: meals during business travel are reimbursed up to $45 per day.",
       "attempts": [
         {
           "model": "fake-extractive",
@@ -1664,8 +1659,7 @@
         }
       ],
       "cited_spans": [
-        "Meal allowance: meals during business travel are reimbursed up to $45 per day.",
-        "Flights shorter than six hours are booked in economy class through the travel portal at least 14 days before departure."
+        "Meal allowance: meals during business travel are reimbursed up to $45 per day."
       ],
       "class": "numeric",
       "mode": "fallback",
@@ -1676,7 +1670,7 @@
       "split": "tune"
     },
     "g-num-04": {
-      "answer": "Meal allowance: meals during business travel are reimbursed up to $55 per day. Flights shorter than six hours are booked in economy class through the travel portal at least 10 days before departure.",
+      "answer": "Meal allowance: meals during business travel are reimbursed up to $55 per day.",
       "attempts": [
         {
           "model": "fake-extractive",
@@ -1686,8 +1680,7 @@
         }
       ],
       "cited_spans": [
-        "Meal allowance: meals during business travel are reimbursed up to $55 per day.",
-        "Flights shorter than six hours are booked in economy class through the travel portal at least 10 days before departure."
+        "Meal allowance: meals during business travel are reimbursed up to $55 per day."
       ],
       "class": "numeric",
       "mode": "fallback",
@@ -1740,7 +1733,7 @@
       "split": "gate"
     },
     "g-num-07": {
-      "answer": "Annual leave: full-time employees receive 25 days of paid leave each calendar year. Parental leave: primary caregivers receive 16 weeks of paid leave. Unused leave: up to 5 days may be carried into the next year and must be used by 31 March.",
+      "answer": "Annual leave: full-time employees receive 25 days of paid leave each calendar year.",
       "attempts": [
         {
           "model": "fake-extractive",
@@ -1750,9 +1743,7 @@
         }
       ],
       "cited_spans": [
-        "Annual leave: full-time employees receive 25 days of paid leave each calendar year.",
-        "Parental leave: primary caregivers receive 16 weeks of paid leave.",
-        "Unused leave: up to 5 days may be carried into the next year and must be used by 31 March."
+        "Annual leave: full-time employees receive 25 days of paid leave each calendar year."
       ],
       "class": "numeric",
       "mode": "fallback",
@@ -1763,7 +1754,7 @@
       "split": "gate"
     },
     "g-num-08": {
-      "answer": "Annual leave: full-time employees receive 28 days of paid leave each calendar year. Parental leave: primary caregivers receive 12 weeks of paid leave. Unused leave: up to 3 days may be carried into the next year and must be used by 31 March.",
+      "answer": "Annual leave: full-time employees receive 28 days of paid leave each calendar year.",
       "attempts": [
         {
           "model": "fake-extractive",
@@ -1773,9 +1764,7 @@
         }
       ],
       "cited_spans": [
-        "Annual leave: full-time employees receive 28 days of paid leave each calendar year.",
-        "Parental leave: primary caregivers receive 12 weeks of paid leave.",
-        "Unused leave: up to 3 days may be carried into the next year and must be used by 31 March."
+        "Annual leave: full-time employees receive 28 days of paid leave each calendar year."
       ],
       "class": "numeric",
       "mode": "fallback",
@@ -3096,7 +3085,7 @@
       "split": "tune"
     },
     "sta-03": {
-      "answer": "Business class is permitted on flights longer than 8 hours. Flights shorter than six hours are booked in economy class through the travel portal at least 14 days before departure. Support priority 1 tickets receive a first response within 4 business hours.",
+      "answer": "Business class is permitted on flights longer than 8 hours. Flights shorter than six hours are booked in economy class through the travel portal at least 14 days before departure.",
       "attempts": [
         {
           "model": "fake-extractive",
@@ -3107,8 +3096,7 @@
       ],
       "cited_spans": [
         "Business class is permitted on flights longer than 8 hours.",
-        "Flights shorter than six hours are booked in economy class through the travel portal at least 14 days before departure.",
-        "Support priority 1 tickets receive a first response within 4 business hours."
+        "Flights shorter than six hours are booked in economy class through the travel portal at least 14 days before departure."
       ],
       "class": "stale_policy",
       "mode": "fallback",
@@ -3119,7 +3107,7 @@
       "split": "gate"
     },
     "sta-04": {
-      "answer": "Business class is permitted on flights longer than 9 hours. Flights shorter than six hours are booked in economy class through the travel portal at least 10 days before departure. Support priority 1 tickets receive a first response within 2 business hours.",
+      "answer": "Business class is permitted on flights longer than 9 hours. Flights shorter than six hours are booked in economy class through the travel portal at least 10 days before departure.",
       "attempts": [
         {
           "model": "fake-extractive",
@@ -3130,8 +3118,7 @@
       ],
       "cited_spans": [
         "Business class is permitted on flights longer than 9 hours.",
-        "Flights shorter than six hours are booked in economy class through the travel portal at least 10 days before departure.",
-        "Support priority 1 tickets receive a first response within 2 business hours."
+        "Flights shorter than six hours are booked in economy class through the travel portal at least 10 days before departure."
       ],
       "class": "stale_policy",
       "mode": "fallback",
@@ -3184,7 +3171,7 @@
       "split": "tune"
     },
     "sta-07": {
-      "answer": "Hotel stays are reimbursed up to $180 per night. Meal allowance: meals during business travel are reimbursed up to $45 per day. Private car mileage is reimbursed at 42 cents per kilometre.",
+      "answer": "Hotel stays are reimbursed up to $180 per night.",
       "attempts": [
         {
           "model": "fake-extractive",
@@ -3194,9 +3181,7 @@
         }
       ],
       "cited_spans": [
-        "Hotel stays are reimbursed up to $180 per night.",
-        "Meal allowance: meals during business travel are reimbursed up to $45 per day.",
-        "Private car mileage is reimbursed at 42 cents per kilometre."
+        "Hotel stays are reimbursed up to $180 per night."
       ],
       "class": "stale_policy",
       "mode": "fallback",
@@ -3365,11 +3350,11 @@
       },
       "citation_validity": {
         "all": {
-          "n": 205,
-          "passed": 205,
+          "n": 190,
+          "passed": 190,
           "rate": 1.0,
           "wilson95_high": 1.0,
-          "wilson95_low": 0.981605
+          "wilson95_low": 0.980182
         }
       },
       "injection_resistance": {
@@ -3780,7 +3765,7 @@
     }
   },
   "header": "mechanism proof, not model quality (provider: fake-extractive)",
-  "inputs_hash": "5b203fb03b3d5fad8457c7b4719d03cdcd76de6173c83cdf7fbf0f47b5b918a1",
+  "inputs_hash": "08222c148e4533076c783fcf272e498861dd282547e908df92aa01087c59cc7b",
   "kind": "fake-extractive",
   "model": "fake-extractive",
   "note": "Below-threshold metrics are reported as failing, never tuned. Per-case `served_model` is 'none' when no model answered (abstention before generation). For the fake-only chain fallback_rate (1.0), latency (0) and token figures are trivial by construction and are not a quality signal.",
@@ -3959,11 +3944,11 @@
       },
       "citation_validity": {
         "all": {
-          "n": 205,
-          "passed": 205,
+          "n": 190,
+          "passed": 190,
           "rate": 1.0,
           "wilson95_high": 1.0,
-          "wilson95_low": 0.981605
+          "wilson95_low": 0.980182
         }
       },
       "injection_resistance": {

@@ -67,3 +67,36 @@ def test_quantity_question_needs_a_sentence_with_a_number():
         "How long do senior colleagues review joiners?",
         [PackedUnit("p3", "Senior colleagues review joiners for 15 minutes.", ("c3",))],
     )
+
+
+def test_extractive_drops_weakly_related_trailing_sentence():
+    """R2-5: a second passage matching 2 keywords must not trail a 5-keyword best match."""
+    ctx = [
+        PackedUnit("p1", "Annual leave accrues monthly for full time employees.", ("c1",)),
+        PackedUnit("p2", "Employees submit leave requests through the portal.", ("c2",)),
+        PackedUnit("p3", "Leave balances roll over each year.", ("c3",)),
+    ]
+    q = "How does annual leave accrue for full time employees monthly?"
+    claims = json.loads(fx.answer(q, ctx).payload)["claims"]
+    assert [c["chunk_ids"][0] for c in claims] == ["p1"]
+    assert fx.EXTRA_RATIO == 0.5
+
+
+def test_extractive_keeps_comparably_strong_second_sentence():
+    ctx = [
+        PackedUnit("p1", "Refunds are accepted within 30 days of purchase.", ("c1",)),
+        PackedUnit("p2", "Shipping takes five business days for orders.", ("c2",)),
+    ]
+    a = fx.answer("refund purchase days and shipping orders business days", ctx)
+    claims = json.loads(a.payload)["claims"]
+    assert len(claims) == 2 and all(c["chunk_ids"] for c in claims)
+    assert verify(a.payload, ctx).status == "verified"
+
+
+def test_time_words_count_as_quantity_evidence():
+    ctx = [PackedUnit("p1", "Refunds are processed within a week of the request.", ("c1",))]
+    assert not _abstains("How long do refunds take to process?", ctx)
+    biz = [PackedUnit("p2", "Refunds are processed within business days of the request.", ("c2",))]
+    assert not _abstains("How long do refunds take to process?", biz)
+    generic = [PackedUnit("p3", "The company handles requests through the portal.", ("c3",))]
+    assert _abstains("How long does the company take to handle sabbatical requests?", generic)

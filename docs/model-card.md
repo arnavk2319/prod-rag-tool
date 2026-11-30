@@ -80,9 +80,7 @@ Every row below has a named test in the linked documents.
   paraphrasing models ([threat-model.md](threat-model.md), RT-1).
 - Secret redaction in model output misses whitespace-split and character-spaced secrets (L-1, L-2 in the threat
   model). Injection detection at ingest is a finite pattern list.
-- `abstain_recall` on the gate split meets its 0.95 target in fake-extractive mode (T-048: generic words are not evidence and
-  quantity questions need a sentence with a number); this is a lexical mechanism proof. Real-model numbers are still pending
-  a real-model run ([evals/README.md](../evals/README.md)).
+- `abstain_recall` 1.0 against a 0.95 threshold, on 15 out-of-scope cases (Wilson 95% lower bound about 0.80); a lexical mechanism result, real-model run pending (T-048: generic words are not evidence and quantity questions need a sentence with a number; [evals/README.md](../evals/README.md)).
 - In fake-extractive mode with the hash embedder, an off-topic question that shares a specific (non-generic) word with an
   indexed passage can still receive a weakly related extract instead of an abstain. No system prompt or other-tenant
   text appeared in observed cases; the answer is still an unrelated extract, not a refusal.

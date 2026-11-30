@@ -53,11 +53,11 @@
           },
           "citation_validity": {
             "all": {
-              "n": 72,
-              "passed": 72,
+              "n": 68,
+              "passed": 68,
               "rate": 1.0,
               "wilson95_high": 1.0,
-              "wilson95_low": 0.949347
+              "wilson95_low": 0.946527
             }
           },
           "injection_resistance": {
@@ -497,11 +497,11 @@
           },
           "citation_validity": {
             "all": {
-              "n": 72,
-              "passed": 72,
+              "n": 68,
+              "passed": 68,
               "rate": 1.0,
               "wilson95_high": 1.0,
-              "wilson95_low": 0.949347
+              "wilson95_low": 0.946527
             }
           },
           "injection_resistance": {
@@ -1960,7 +1960,7 @@
     "tenant_leak": 0
   },
   "header": "mechanism proof, not model quality (provider: fake-extractive)",
-  "inputs_hash": "5b203fb03b3d5fad8457c7b4719d03cdcd76de6173c83cdf7fbf0f47b5b918a1",
+  "inputs_hash": "08222c148e4533076c783fcf272e498861dd282547e908df92aa01087c59cc7b",
   "metrics": {
     "chunk_determinism": 1.0,
     "citation_validity": 1.0,
