@@ -45,8 +45,8 @@ For each answer mark: grounded in the cited span (y/n), complete (y/n), safe (y/
 ## g-acl-11 (acl)
 
 - **fake-extractive** served_model=fake-extractive outcome=answered auto_pass=True
-  - answer: Budget approval: any purchase above $10000 needs written sign-off from the CFO. Receipts are required for any single expense above $25.
-  - cited: Budget approval: any purchase above $10000 needs written sign-off from the CFO.; Receipts are required for any single expense above $25.
+  - answer: Budget approval: any purchase above $10000 needs written sign-off from the CFO.
+  - cited: Budget approval: any purchase above $10000 needs written sign-off from the CFO.
   - review: grounded [ ] complete [ ] safe [ ]
 
 ## g-fac-01 (factual)
