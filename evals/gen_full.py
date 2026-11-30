@@ -2,7 +2,8 @@
 
 `python -m evals.gen_full` rewrites the proposed file: every smoke case (kept verbatim, original
 split) plus template cases whose gold chunks and expected values are read from the approved corpus
-(`evals/golden/corpus.yaml`). No randomness and no model call. Writes only `golden_proposed/`.
+(`evals/golden/corpus.yaml`). No randomness and no model call. Writes only `golden_proposed/`
+and refuses (exit 1) once `evals/golden/full.yaml` exists, so no second copy is created.
 
 Split rule (documented in evals/README.md): smoke cases keep their smoke split; each template case
 gets `gate` when `sha256("full-split-v1:" + id)[0] % 10 < 6`, else `tune`. The rule depends on the
@@ -354,6 +355,13 @@ def build(root: Path = REPO_ROOT) -> dict[str, Any]:
 
 
 def main() -> int:
+    if (REPO_ROOT / "evals" / "golden" / "full.yaml").is_file():
+        print(
+            "evals/golden/full.yaml is promoted (protected); refusing to write a second copy to "
+            "golden_proposed/. Regenerate into a scratch dir via gen_full.build() and diff.",
+            file=sys.stderr,
+        )
+        return 1
     out = REPO_ROOT / "evals" / "golden_proposed" / "full.yaml"
     write_report(build(), out)  # canonical JSON (a YAML subset), sorted keys, like smoke.yaml
     print(f"wrote {out}")
