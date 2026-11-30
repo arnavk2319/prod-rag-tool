@@ -5,6 +5,7 @@ import socket
 
 from rag_platform.adapters._pg import close_pools, open_pool
 from rag_platform.adapters.redis_job_queue import RedisJobQueue
+from rag_platform.auth.boot_guard import assert_urls_have_passwords
 from rag_platform.ingest_settings import get_ingest_settings
 from rag_platform.logging_setup import configure_logging
 from rag_platform.settings import get_settings
@@ -14,6 +15,7 @@ from rag_platform.worker.wiring import Ingest
 
 async def _main() -> None:
     s = get_settings()
+    assert_urls_have_passwords(s)  # prod refuses a DB or Redis URL with no password
     ing = get_ingest_settings()
     configure_logging(s.log_level)
     await open_pool(s.database_url)  # worker's app-role connections only; owner work is via dbadmin

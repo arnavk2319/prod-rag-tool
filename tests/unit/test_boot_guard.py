@@ -99,25 +99,64 @@ _ENV = {"SEED_USER_PASSWORD": GOOD_PW, "ADMIN_JOB_HMAC_KEY": "h" * 32}
         ("redis_url", "redis://default@redis:6379/0"),
         ("database_url", "postgresql+psycopg://rag@db:5432/rag"),
         ("database_url", "postgresql+psycopg://rag:@db:5432/rag"),
+        ("redis_url", "redis://redis:6379/0?password="),
+        ("redis_url", "redis://redis:6379/0?passfile=/x/.pgpass"),
     ],
 )
 def test_prod_url_without_password_refuses_without_echo(field: str, url: str) -> None:
     with pytest.raises(RuntimeError, match=field) as exc:
         assert_safe_to_boot(_s(**{field: url}), _ENV)
-    assert url not in str(exc.value)
-    assert "cache:6380" not in str(exc.value)
+    msg = str(exc.value)
+    assert url not in msg
+    assert url.split("//", 1)[1] not in msg
+    assert "cache:6380" not in msg
 
 
 @pytest.mark.parametrize(
-    "url", ["redis://:p%40ss%2Fw0rd-Zq@redis:6379/0", "rediss://u:Zq-91xKd@cache:6380/1"]
+    "url",
+    [
+        "redis://:p%40ss%2Fw0rd-Zq@redis:6379/0",
+        "redis://redis:6379/0?password=Zq-qp-91",
+        "rediss://u:Zq-91xKd@cache:6380/1",
+    ],
 )
 def test_prod_redis_url_with_password_boots_and_message_hides_secret(url: str) -> None:
     assert_safe_to_boot(_s(redis_url=url), _ENV)
     with pytest.raises(RuntimeError) as exc:
         assert_safe_to_boot(_s(redis_url=url, database_url="postgresql+psycopg://rag@db/rag"), _ENV)
-    assert "Zq" not in str(exc.value)
+    msg = str(exc.value)
+    assert url not in msg and url.split("//", 1)[1] not in msg
+    for secret in ("Zq-91xKd", "Zq-qp-91", "p%40ss%2Fw0rd-Zq", "p@ss/w0rd-Zq", "s3cure-Xy9zQ"):
+        assert secret not in msg
 
 
 def test_dev_urls_without_password_are_unaffected() -> None:
     s = Settings(_env_file=None, redis_url="redis://redis:6379/0")  # type: ignore[arg-type]
     assert_safe_to_boot(s, {})
+
+
+def test_worker_and_seed_entrypoints_refuse_password_less_urls_in_prod(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+
+    from rag_platform.cli import seed_demo
+    from rag_platform.settings import get_settings
+    from rag_platform.worker import __main__ as worker_main
+    from rag_platform.worker import privileged
+
+    monkeypatch.setenv("APP_ENV", "prod")
+    monkeypatch.setenv("PROVIDER", "real")
+    monkeypatch.setenv("JWT_SIGNING_KEY", KEY)
+    monkeypatch.setenv("DATABASE_URL", DB)
+    monkeypatch.setenv("REDIS_URL", "redis://redis:6379/0")
+    get_settings.cache_clear()
+    try:
+        with pytest.raises(RuntimeError, match="redis_url"):
+            asyncio.run(worker_main._main())
+        with pytest.raises(RuntimeError, match="redis_url"):
+            asyncio.run(privileged._main())
+        with pytest.raises(RuntimeError, match="redis_url"):
+            asyncio.run(seed_demo._ingest())
+    finally:
+        get_settings.cache_clear()

@@ -49,7 +49,6 @@ owner, MLflow and migration connections. A pool timeout is a 503 `dependency_una
 
 ## Production Redis and database passwords
 
-With `APP_ENV=prod` the API refuses to boot when `DATABASE_URL` or `REDIS_URL` has no password
-(`redis://`, `rediss://`; percent-encoded passwords are decoded) or uses a placeholder one. The
-bundled `compose.yaml` Redis has no password and is for local use only. In production run Redis with
-`requirepass` or an ACL user (and `rediss://` for TLS) and set `REDIS_URL=rediss://:<password>@host:6380/0`.
+With `APP_ENV=prod` the API, the ingest worker and the privileged worker's Redis connection refuse to boot when `DATABASE_URL` or `REDIS_URL` has no password.
+The password may be in the userinfo (percent-encoded is decoded) or a `password` query parameter; libpq `passfile` is not supported.
+The bundled `compose.yaml` Redis has no password and is for local use only. Setup and the fix are in `docs/runbook.md`.
