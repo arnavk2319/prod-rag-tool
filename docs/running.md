@@ -23,7 +23,7 @@
   with a hash embedder. No real model is called and the demo says so. Real-model generation needs the `llm` profile
   and the models; it was not measured here and no real-model result is claimed.
 - Credentials: seeded users `<role>-<tenant>` (`viewer`, `analyst`, `admin`, `auditor`; tenants `bank-a`, `bank-b`) use
-  `SEED_USER_PASSWORD` (see docs/auth.md); Grafana's admin password is `GRAFANA_ADMIN_PASSWORD` in `.env`.
+  `SEED_USER_PASSWORD` (see docs/auth.md, including its known limits); Grafana's admin password is `GRAFANA_ADMIN_PASSWORD` in `.env`.
 - `make gate` runs the smoke evals and the threshold check. `make clean-clone-test` (scripts/clean_clone_test.sh)
   clones the repo to a temp dir, runs the sequence above on its own compose project and free ports, curls every URL
   and checks that `make clean` leaves nothing behind. `WITH_OBS=1` and `WITH_LLM=1` extend it; see the script header.
