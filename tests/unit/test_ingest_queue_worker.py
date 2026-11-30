@@ -222,3 +222,36 @@ async def test_worker_run_survives_infra_errors_backs_off_and_retries(
     await w.run(stop)
     assert sleeps == [1.0, 2.0]  # exponential backoff
     assert len(pipe.seen) == 2 and q.acked == []  # same message retried, never acked
+
+
+def test_socket_timeout_exceeds_the_worker_block_time() -> None:
+    from rag_platform.adapters.redis_job_queue import SOCKET_TIMEOUT_S
+
+    assert SOCKET_TIMEOUT_S * 1000 > 5_000  # the worker's default block_ms
+    q = RedisJobQueue.from_url("redis://localhost:6379/0", stream="s", group="g")
+    kw = q._r.connection_pool.connection_kwargs
+    assert kw["socket_timeout"] == SOCKET_TIMEOUT_S
+
+
+async def test_idle_worker_poll_logs_nothing_and_does_not_back_off() -> None:
+    from structlog.testing import capture_logs
+
+    stop = asyncio.Event()
+    polls = 0
+
+    class Idle(FakeJobQueue):
+        async def claim(self, consumer: str, **kw: Any) -> Any:
+            nonlocal polls
+            polls += 1
+            if polls >= 3:
+                stop.set()
+            return None
+
+    class NoPipe:
+        async def process(self, job: Any) -> None:  # pragma: no cover
+            raise AssertionError
+
+    w = IngestWorker(Idle(), NoPipe(), consumer="c")  # type: ignore[arg-type]
+    with capture_logs() as logs:
+        await asyncio.wait_for(w.run(stop), timeout=2)
+    assert polls == 3 and logs == []
