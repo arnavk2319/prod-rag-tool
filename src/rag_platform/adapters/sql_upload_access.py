@@ -25,7 +25,9 @@ _JOB_DOC_STATUS = (
 _DOC_STATUS = (
     "CASE WHEN d.status <> 'active' THEN 'failed' WHEN EXISTS (SELECT 1 FROM index_alias a "
     "JOIN parent_chunks pc ON pc.index_version = a.index_version AND pc.tenant_id = d.tenant_id "
-    "AND pc.doc_id = d.doc_id WHERE a.alias = 'live') THEN 'live' ELSE 'indexing' END"
+    "AND pc.doc_id = d.doc_id WHERE a.alias = 'live') THEN 'live' "
+    "WHEN EXISTS (SELECT 1 FROM ingest_jobs fj WHERE fj.tenant_id = d.tenant_id "
+    "AND fj.raw_sha256 = d.doc_hash AND fj.status = 'failed') THEN 'failed' ELSE 'indexing' END"
 )
 # Readable live document: latest version, non-empty subset of the caller's labels.
 _LIVE = (
