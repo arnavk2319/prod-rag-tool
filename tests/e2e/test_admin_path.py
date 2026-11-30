@@ -15,12 +15,12 @@ import psycopg
 import pytest
 
 from tests.api.test_chat_db import GOOD, VIEWER, Env, Q, dsn, env
-from tests.auth_helpers import TENANT_A, bearer
+from tests.auth_helpers import TENANT_A, bearer, lazy_bearer
 
 __all__ = ["dsn", "env"]
 pytestmark = pytest.mark.integration
 
-ADMIN = bearer("admin", TENANT_A)
+ADMIN = lazy_bearer("admin", TENANT_A)
 
 ADMIN_CALLS = [
     ("GET", "/v1/admin/index/versions", None),
