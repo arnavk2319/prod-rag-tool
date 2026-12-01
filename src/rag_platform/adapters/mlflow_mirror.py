@@ -165,6 +165,10 @@ class MlflowRegistryMirror:
         version = policy.mlflow_model_version
         return version is not None and await self._set_alias("champion", version)
 
+    async def repoint_candidate(self, policy: PipelinePolicy) -> bool:
+        version = policy.mlflow_model_version
+        return version is not None and await self._set_alias("candidate", version)
+
     async def set_rolled_back(
         self, policy: PipelinePolicy, previous: PipelinePolicy | None
     ) -> bool:

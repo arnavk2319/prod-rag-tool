@@ -237,10 +237,12 @@ async def sync_cycle(
     mirror: RegistryMirror,
     limit: int = 50,
     budget_s: float | None = None,
+    repointed: dict[str, str] | None = None,
 ) -> SyncCycle:
     """One outbox cycle, oldest first. Stops at the first exception (an outage: the rest would
     fail the same way); a deterministic False is skipped. Stops starting new policies once
-    `budget_s` has elapsed. Never raises."""
+    `budget_s` has elapsed. Every cycle then repoints `candidate` at the newest registered policy
+    unless `repointed` (the timer's memory of the last success) already names it. Never raises."""
     try:
         pending = await repo.list_unsynced(limit)
     except Exception:  # noqa: BLE001
@@ -259,6 +261,17 @@ async def sync_cycle(
             synced += 1
         else:  # deterministic no (e.g. rollback with no previous): stays unsynced, keep going
             log.info("mirror sync skipped policy=%s", p.policy_id)
+    if deadline is not None and time.monotonic() >= deadline:
+        return SyncCycle(synced, False)
+    try:  # a late registration can leave `candidate` on an older version (R4-4)
+        newest = await repo.latest_registered()
+        last = None if repointed is None else repointed.get("candidate")
+        done = newest is None or last == newest.policy_id or await mirror.repoint_candidate(newest)
+        if done and newest is not None and repointed is not None:
+            repointed["candidate"] = newest.policy_id  # only after success
+    except Exception:  # noqa: BLE001 - an outage: the next cycle repeats it
+        log.warning("mirror candidate repoint failed")
+        return SyncCycle(synced, True)
     return SyncCycle(synced, False)
 
 

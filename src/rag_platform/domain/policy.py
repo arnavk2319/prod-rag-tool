@@ -228,6 +228,10 @@ class PolicyRepository(Protocol):
         """
         ...
 
+    async def latest_registered(self) -> PipelinePolicy | None:
+        """Newest declared policy that holds an MLflow version (the `candidate` target), or None."""
+        ...
+
     async def record_mlflow_version(self, policy_id: str, mlflow_model_version: str) -> None:
         """Persist the registered MLflow version right away; no status change, stays unsynced."""
         ...
@@ -251,6 +255,10 @@ class RegistryMirror(Protocol):
         ...
 
     async def promote_champion(self, policy: PipelinePolicy) -> bool: ...
+
+    async def repoint_candidate(self, policy: PipelinePolicy) -> bool:
+        """Point `candidate` at `policy`'s MLflow version; False when it has none."""
+        ...
 
     async def set_rolled_back(
         self, policy: PipelinePolicy, previous: PipelinePolicy | None
