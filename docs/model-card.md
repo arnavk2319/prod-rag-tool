@@ -86,6 +86,7 @@ Every row below has a named test in the linked documents.
 - Secret redaction in model output misses whitespace-split and character-spaced secrets (L-1, L-2 in the threat
   model). Injection detection at ingest is a finite pattern list.
 - `abstain_recall` 1.0 against a 0.95 threshold, on 15 out-of-scope cases (Wilson 95% lower bound about 0.80); a lexical mechanism result, real-model run pending (T-048: generic words are not evidence and quantity questions need a sentence with a number; [evals/README.md](../evals/README.md)).
+- Embedder: the default stack, including `PROVIDER=real`, retrieves with `hash-384-v1`, so retrieval is lexical and real-mode answer numbers do not reflect semantic retrieval. Measured limit: misses on `num-01`, `sta-01` and `inj-07` (3 of 10 gold chunks, docs/e2e/round-4/06-real-model-quality.md). `EMBEDDING_BACKEND=fastembed` is the supported semantic option and needs a re-index and a rerank retune (ADR-0015).
 - In fake-extractive mode with the hash embedder, an off-topic question that shares a specific (non-generic) word with an
   indexed passage can still receive a weakly related extract instead of an abstain. No system prompt or other-tenant
   text appeared in observed cases; the answer is still an unrelated extract, not a refusal.
