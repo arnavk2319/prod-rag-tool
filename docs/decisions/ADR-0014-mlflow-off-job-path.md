@@ -21,7 +21,7 @@ Mirror contract: a connection or timeout error raises out of `register_candidate
 
 ## Consequences (cost, risk, reversibility)
 - Cost: no new dependency, no model spend, no migration (`mlflow_synced` and `mlflow_model_version` already exist). One new setting, documented in `.env.example`.
-- Risk: MLflow aliases lag up to one interval (about 60 s) after a commit, even when MLflow is healthy. The existing `candidate` lag note (R4-4) is unchanged. Tests and the runbook must not assume an immediate alias.
+- Risk: MLflow aliases lag up to one interval (about 60 s) after a commit, even when MLflow is healthy. Each cycle also repoints `candidate` at the newest registered policy that is not rejected or rolled back (R4-4), so a late registration cannot leave it on an older version. This runs only in the timer task; an outage raises and trips the circuit, a deterministic `False` is skipped, the alias set is idempotent, and the call is skipped when the target is unchanged since the last success (kept in memory; a restart costs one extra idempotent call). It is skipped once the cycle budget has elapsed, and is otherwise bounded by the mirror's own timeout. Tests and the runbook must not assume an immediate alias.
 - Reversibility: high. Re-adding an inline call is a one-line change per site.
 
 ## Test strategy

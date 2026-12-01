@@ -32,9 +32,10 @@ async def resync_loop(
     if interval_s <= 0:
         return
     delay = interval_s
+    repointed: dict[str, str] = {}  # last policy `candidate` was pointed at; lost on restart
     while not stop.is_set():
         try:
-            res = await sync_cycle(repo, mirror, limit, budget_s)
+            res = await sync_cycle(repo, mirror, limit, budget_s, repointed)
             if res.synced:
                 _log.info("mlflow_resync", synced=res.synced)
             delay = min(delay * 2, interval_s * MAX_BACKOFF_FACTOR) if res.failed else interval_s

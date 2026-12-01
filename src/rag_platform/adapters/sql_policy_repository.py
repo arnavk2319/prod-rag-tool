@@ -93,6 +93,11 @@ _GET_VERSION: LiteralString = (
     "SELECT __COLS__ FROM pipeline_policies WHERE index_version = %s "
     "ORDER BY declared_at DESC, policy_id DESC LIMIT 1"
 ).replace("__COLS__", _COLS)
+_LATEST_REGISTERED: LiteralString = (
+    "SELECT __COLS__ FROM pipeline_policies WHERE mlflow_model_version IS NOT NULL "
+    "AND status NOT IN ('rejected', 'rolled_back') "
+    "ORDER BY declared_at DESC, policy_id DESC LIMIT 1"
+).replace("__COLS__", _COLS)
 _UNSYNCED: LiteralString = (
     "SELECT __COLS__ FROM pipeline_policies WHERE NOT mlflow_synced "
     "ORDER BY committed_at NULLS LAST, declared_at, policy_id LIMIT %s"
@@ -311,6 +316,12 @@ class SqlPolicyRepository:
         async with self._tx() as conn:
             cur = await conn.execute(_UNSYNCED, (limit,))
             return await self._hydrate(conn, await cur.fetchall())
+
+    async def latest_registered(self) -> PipelinePolicy | None:
+        async with self._tx() as conn:
+            cur = await conn.execute(_LATEST_REGISTERED)
+            rows = await cur.fetchall()
+            return (await self._hydrate(conn, rows))[0] if rows else None
 
     async def record_mlflow_version(self, policy_id: str, mlflow_model_version: str) -> None:
         if not _is_uuid(policy_id):
