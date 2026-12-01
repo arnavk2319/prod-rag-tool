@@ -69,7 +69,7 @@ def test_urls_from_env_via_make() -> None:
 
 
 def _stub_bin(tmp_path: Path, published: int | None = None) -> Path:
-    """Fake docker so doctor can run without a daemon; `published` fakes a port owned by the stack."""
+    """Fake docker for doctor; `published` fakes a port owned by the stack."""
     b = tmp_path / "bin"
     b.mkdir()
     d = b / "docker"
@@ -77,7 +77,7 @@ def _stub_bin(tmp_path: Path, published: int | None = None) -> Path:
         "#!/bin/sh\n"
         'case "$1" in\n'
         '  info) case "$*" in *MemTotal*) echo 17179869184;; esac; exit 0;;\n'
-        "  compose) case \"$*\" in *ps*) "
+        '  compose) case "$*" in *ps*) '
         + (f"echo '{{\"PublishedPort\":{published}}}'" if published else "true")
         + "; exit 0;; esac; echo v2.40.0; exit 0;;\n"
         "esac\nexit 0\n"
