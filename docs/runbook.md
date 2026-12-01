@@ -65,3 +65,17 @@ Run one pytest process per database at a time. The chat retention and backfill j
 tested as a non-superuser owner (`-k chat_jobs_real_role`); that test fails if
 `FORCE ROW LEVEL SECURITY` is turned on for the chat tables, because the jobs rely on the owner
 being exempt from RLS.
+
+## Real mode: `/readyz` shows `embedder: fail` or chat answers `retrieval_unavailable`
+
+Symptoms: `/readyz` is 503 with `"embedder": "fail"`; ingest jobs fail without writing chunks; `POST /v1/chat` returns 503
+`dependency_unavailable` with `details.flag=retrieval_unavailable` and `reason` `embedder_unavailable` or `embedder_mismatch`.
+
+- `embedder_unavailable`: the fastembed models are not in `FASTEMBED_CACHE_PATH` and the host is offline (`HF_HUB_OFFLINE=1`
+  in the image). The service fails closed on purpose: falling back to hash would embed queries in another space than a
+  fastembed index. Fix: use an image built with `BAKE_MODELS=1` (default; rebuild it after a model change), or for a custom
+  cache point `FASTEMBED_CACHE_PATH` at a directory filled once with network access (`warm_up_models()`), then restart.
+- `embedder_mismatch`: the live index version was built with another embedder than the one this process resolves. Re-index
+  (docs/running.md, "Moving a deployment") or set `EMBEDDING_BACKEND` to the embedder recorded in the live policy.
+- Offline hash on purpose (air-gapped, no models): set `EMBEDDING_BACKEND=hash` explicitly, re-index with it, and accept
+  lexical-only retrieval. It is a visible choice recorded in the policy, never a silent fallback.

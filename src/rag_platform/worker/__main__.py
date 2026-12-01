@@ -3,10 +3,14 @@
 import asyncio
 import socket
 
+import structlog
+
 from rag_platform.adapters._pg import close_pools, open_pool
+from rag_platform.adapters.embedders import warm_up
 from rag_platform.adapters.mlflow_mirror import shutdown_pool
 from rag_platform.adapters.redis_job_queue import RedisJobQueue
 from rag_platform.auth.boot_guard import assert_urls_have_passwords
+from rag_platform.domain.errors import EmbedderUnavailable
 from rag_platform.ingest_settings import get_ingest_settings
 from rag_platform.logging_setup import configure_logging
 from rag_platform.settings import get_settings
@@ -23,6 +27,10 @@ async def _main() -> None:
     configure_logging(s.log_level)
     await open_pool(s.database_url)  # worker's app-role connections only; owner work is via dbadmin
     queue = RedisJobQueue.from_url(s.redis_url, stream=ing.ingest_stream, group=ing.ingest_group)
+    try:
+        await warm_up(s)
+    except EmbedderUnavailable:  # fail closed: each ingest job fails before writing any chunk
+        structlog.get_logger(__name__).error("embedder_warmup_failed")
     ingest = Ingest(s)
     worker = IngestWorker(
         queue, ingest.pipeline, consumer=socket.gethostname(),

@@ -351,7 +351,10 @@ class IngestPipeline:
     def _effective_kind(self, base: PipelinePolicy | None) -> ChangeKind:
         kind = self._cfg.change_kind
         if base is not None and kind not in REBUILD_KINDS:
-            if base.embedder_id != self._embedder.model_id:
+            if (
+                base.embedder_id != self._embedder.model_id
+                or base.embedder_version != self._embedder_version
+            ):
                 return ChangeKind.EMBEDDER
             if base.chunker_version != self._sizes.version:
                 return ChangeKind.CHUNKER
@@ -372,7 +375,7 @@ class IngestPipeline:
             ingest_run_id=version.removeprefix("iv-"),
             index_version=version,
             embedder_id=self._embedder.model_id,
-            embedder_version=self._cfg.embedder_version,
+            embedder_version=self._embedder_version,
             embedder_dim=self._dim,
             chunker_version=self._sizes.version,
             chunk_tokens=self._sizes.child,
@@ -393,6 +396,11 @@ class IngestPipeline:
         )
 
     @property
+    def _embedder_version(self) -> str:
+        """The built embedder's version (hash `1`, fastembed `fastembed-0.9.1`), else the config."""
+        return str(getattr(self._embedder, "embedder_version", self._cfg.embedder_version))
+
+    @property
     def _dim(self) -> int:
         return int(getattr(self._embedder, "dim", 0)) or 0
 
@@ -407,6 +415,9 @@ class IngestPipeline:
         return d.text
 
     async def _stage(self, version: str, reason: str, new: list[tuple[DocRow, str]]) -> None:
+        ready = getattr(self._embedder, "ensure_ready", None)
+        if ready is not None:  # fail closed before any policy or chunk is written
+            await ready()
         if not self._dim:  # embedder without a `dim` attribute: probe once, before declaring
             probe = await self._embedder.embed(["dimension probe"])
             self._embedder = _WithDim(self._embedder, len(probe[0]))
@@ -458,6 +469,10 @@ class _WithDim:
     @property
     def model_id(self) -> str:
         return self._inner.model_id
+
+    @property
+    def embedder_version(self) -> str:
+        return str(getattr(self._inner, "embedder_version", "1"))
 
     async def embed(self, texts: Sequence[str]) -> list[tuple[float, ...]]:
         return await self._inner.embed(texts)

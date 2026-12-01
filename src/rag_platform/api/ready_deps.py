@@ -5,8 +5,9 @@ from fastapi import Request
 from redis.asyncio import Redis
 
 from rag_platform.adapters._pg import normalize_dsn
+from rag_platform.adapters.embedders import resolve_embedding_backend, warm_up
 from rag_platform.adapters.redis_privileged_rpc import ALIVE_KEY
-from rag_platform.services.readiness import Readiness
+from rag_platform.services.readiness import Check, Readiness
 from rag_platform.settings import get_settings
 
 
@@ -29,7 +30,14 @@ def build_readiness() -> Readiness:
         if not await redis.exists(ALIVE_KEY):
             raise LookupError("no heartbeat")
 
-    return Readiness({"postgres": postgres, "redis": redis_ping, "dbadmin": dbadmin})
+    checks: dict[str, Check] = {"postgres": postgres, "redis": redis_ping, "dbadmin": dbadmin}
+    if resolve_embedding_backend(s) == "fastembed":  # real mode: models must load from cache
+
+        async def embedder() -> None:
+            await warm_up(s)  # instant once loaded; raises EmbedderUnavailable otherwise
+
+        checks["embedder"] = embedder
+    return Readiness(checks)
 
 
 def get_readiness(request: Request) -> Readiness:
