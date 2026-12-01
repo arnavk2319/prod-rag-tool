@@ -121,6 +121,8 @@ Generated from code and config, so it cannot drift from the repository.
 | Setting | Default |
 | --- | --- |
 | `app_env` | `local` |
+| `worker_heartbeat_interval_s` | `5.0` |
+| `worker_heartbeat_stale_s` | `30` |
 | `mlflow_tracking_uri` | `http://mlflow:5000` |
 | `provider` | `fake` |
 | `models_file` | `config/models.yaml` |

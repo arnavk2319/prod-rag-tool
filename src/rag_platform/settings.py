@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     app_env: Literal["local", "ci", "prod"] = "local"
     database_url: str = "postgresql+psycopg://rag:rag@postgres:5432/rag"
     redis_url: str = "redis://redis:6379/0"
+    worker_heartbeat_interval_s: float = Field(default=5.0, ge=0.5, le=60.0)
+    worker_heartbeat_stale_s: int = Field(default=30, ge=5)
     mlflow_tracking_uri: str = "http://mlflow:5000"
     provider: Literal["fake", "real"] = "fake"
     models_file: str = "config/models.yaml"
