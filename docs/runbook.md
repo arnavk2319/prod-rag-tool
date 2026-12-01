@@ -10,3 +10,58 @@ Fix: enable `requirepass` or an ACL user on Redis (use TLS and a `rediss://` URL
 is not private), then set `REDIS_URL=rediss://:<password>@host:6380/0`. Same for `DATABASE_URL`.
 Never paste the URL into tickets or logs; the error message deliberately omits it.
 See also `docs/running.md`.
+
+## MLflow is down or slow
+
+Ingest, commit and rollback never wait for MLflow (ADR-0014). They write the policy row with
+`mlflow_synced=false`; the worker's resync timer is the only caller of the registry. During an
+outage jobs still reach `succeeded` and the unsynced count in the admin versions view grows. The
+MLflow `candidate` and `champion` aliases can lag a commit by up to one `MLFLOW_RESYNC_INTERVAL_S`
+(60 s by default), and by up to 8 times that while MLflow is failing (the timer backs off).
+Each cycle stops at the first failed call and at `MLFLOW_RESYNC_BUDGET_S` (30 s by default).
+When MLflow is back the next cycle registers every pending version in commit order. Check:
+`docker compose stop mlflow`, upload documents (jobs succeed), `docker compose start mlflow`,
+wait one interval, and `mlflow_synced` turns true.
+
+## Production compose
+
+The stock `compose.yaml` is for local use: Redis has no password and no service receives
+`SEED_USER_PASSWORD`, so with `APP_ENV=prod` the boot guard refuses to start (by design). To run the
+same stack in prod mode, layer [`compose.prod.example.yaml`](../compose.prod.example.yaml) on top:
+
+```
+APP_ENV=prod PROVIDER=real docker compose -f compose.yaml -f compose.prod.example.yaml up -d
+```
+
+Three variables are required (compose fails with a clear message if one is missing):
+
+| Variable | Used for |
+| --- | --- |
+| `REDIS_PASSWORD` | Redis `--requirepass` and the password in `REDIS_URL` (URL-safe characters only) |
+| `SEED_USER_PASSWORD` | password for the seeded users; prod refuses to boot without one |
+| `REDIS_URL` | built by the override from `REDIS_PASSWORD`; do not set it yourself |
+
+Also set a strong `JWT_SIGNING_KEY` and `ADMIN_JOB_HMAC_KEY` (32+ characters) and non-default
+`POSTGRES_PASSWORD`, `RAG_OWNER_PASSWORD`, `RAG_SVC_PASSWORD`; the compose defaults are dev placeholders
+that the guard does not detect. Check the result with `docker compose -f compose.yaml -f
+compose.prod.example.yaml config` and wait for `api` to report `healthy`. Without the override the guard
+still fails closed. This file is an example: for a real deployment use your orchestrator's secret store.
+
+## Running the database tests locally
+
+`make test-db` runs the suite (or `make test-db ARGS="tests/integration -k redis"`) against a local
+Postgres you provide through `TEST_DATABASE_URL` (the tests reset the `public` schema, so the script
+refuses a non-local host) and a throwaway Redis it starts itself:
+
+- the container is named `t-redis-<pid>-<random>`, published on a random `127.0.0.1` port, and
+  `TEST_REDIS_URL` is set for the run;
+- it is removed when the run ends (also on Ctrl-C); only that container is touched;
+- the Redis tests and `test_privileged_roundtrip` therefore run instead of skipping. The MLflow
+  contract tests run when `MLFLOW_CONTRACT_URI` is set in your shell;
+- if a run was killed hard, list leftovers with `docker ps -a --filter name=t-redis-` and remove them
+  by name.
+
+Run one pytest process per database at a time. The chat retention and backfill jobs are also
+tested as a non-superuser owner (`-k chat_jobs_real_role`); that test fails if
+`FORCE ROW LEVEL SECURITY` is turned on for the chat tables, because the jobs rely on the owner
+being exempt from RLS.

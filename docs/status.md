@@ -121,6 +121,8 @@ Generated from code and config, so it cannot drift from the repository.
 | Setting | Default |
 | --- | --- |
 | `app_env` | `local` |
+| `worker_heartbeat_interval_s` | `5.0` |
+| `worker_heartbeat_stale_s` | `30` |
 | `mlflow_tracking_uri` | `http://mlflow:5000` |
 | `provider` | `fake` |
 | `models_file` | `config/models.yaml` |
@@ -179,6 +181,8 @@ Registered architecture decision records (ADRs) in `docs/decisions/`:
 | `ADR-0011-connection-pooling-and-tenant-context.md` | ADR-0011 Connection pooling and tenant context |
 | `ADR-0012-audit-detail-exposure.md` | ADR-0012 Expose audit `detail` in the audit API |
 | `ADR-0013-chat-message-pii.md` | ADR-0013 PII in stored chat messages |
+| `ADR-0014-mlflow-off-job-path.md` | ADR-0014 Keep MLflow off the ingest job path |
+| `ADR-0015-embedder-in-real-mode.md` | ADR-0015 Embedder in real provider mode |
 <!-- generated:adrs end -->
 
 ## 4. Decisions

@@ -87,10 +87,19 @@ describe('index versions', () => {
     renderApp('/index-versions');
     const commit = await screen.findByRole('button', { name: 'Commit idx_3' });
     expect(commit).toHaveAttribute('aria-disabled', 'true');
-    expect(commit).toHaveAccessibleDescription(/gate has not passed/);
+    expect(commit).toHaveAccessibleDescription(/data gate failed/);
     await user.click(commit);
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(posted).toBe(false);
+  });
+
+  it('staged with gate not yet run (null): commit is enabled and the gate state is explained', async () => {
+    versionsAre([version({ status: 'staged', gate_passed: null, gate_metrics: {} })]);
+    as('admin');
+    renderApp('/index-versions');
+    const commit = await screen.findByRole('button', { name: 'Commit idx_3' });
+    expect(commit).not.toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByText('Gate runs on commit')).toBeInTheDocument();
   });
 
   it('gate passed: request is sent only after confirming; dialog names the version', async () => {
@@ -245,6 +254,19 @@ describe('system', () => {
     expect(ml).toHaveAttribute('aria-disabled', 'true');
     expect(screen.queryByRole('link', { name: 'Open MLflow' })).toBeNull();
     expect(within(table).getByText('not started')).toBeInTheDocument();
+  });
+
+  it('renders all three tool links with overridden ports', async () => {
+    health([
+      { name: 'mlflow', status: 'ok', link: 'http://example.test:5055', detail: null },
+      { name: 'prometheus', status: 'ok', link: 'http://example.test:9191', detail: null },
+      { name: 'grafana', status: 'ok', link: 'http://example.test:3300', detail: null },
+    ]);
+    as('admin');
+    renderApp('/system');
+    expect(await screen.findByRole('link', { name: 'Open MLflow' })).toHaveAttribute('href', 'http://example.test:5055/');
+    expect(screen.getByRole('link', { name: 'Open Prometheus' })).toHaveAttribute('href', 'http://example.test:9191/');
+    expect(screen.getByRole('link', { name: 'Open Grafana' })).toHaveAttribute('href', 'http://example.test:3300/');
   });
 
   it('a changed base URL changes the href; javascript: links are not rendered', async () => {

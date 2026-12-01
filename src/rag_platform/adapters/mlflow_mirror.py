@@ -1,9 +1,11 @@
 """MLflow registry mirror for pipeline policies (best effort; never raises). ADR-0006."""
 
 import asyncio
+import atexit
 import contextlib
 import logging
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from rag_platform.domain.policy import PipelinePolicy
@@ -14,6 +16,16 @@ TAG_REASON_MAX = 100
 SOURCE_SCHEME = "rag-index-policy"
 _create_lock = threading.Lock()  # one creator per process; other processes are handled by re-get
 _write_lock = threading.Lock()  # one registry writer per process (also covers a timed-out thread)
+# dedicated pool: a hung registry call cannot starve other to_thread work in the worker
+_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="mlflow-mirror")
+
+
+def shutdown_pool() -> None:
+    """Release the mirror threads at worker shutdown without waiting on a hung call."""
+    _pool.shutdown(wait=False, cancel_futures=True)
+
+
+atexit.register(shutdown_pool)
 RETRY_BASE_S = 0.5  # backoff before attempt n+1 is RETRY_BASE_S * 2**n, capped at RETRY_MAX_S
 RETRY_MAX_S = 8.0
 
@@ -100,7 +112,10 @@ class MlflowRegistryMirror:
 
         for n in range(self._attempts):
             try:
-                return await asyncio.wait_for(asyncio.to_thread(serialised), timeout=self._timeout)
+                return await asyncio.wait_for(
+                    asyncio.get_running_loop().run_in_executor(_pool, serialised),
+                    timeout=self._timeout,
+                )
             except Exception as e:
                 if n == self._attempts - 1:
                     raise
@@ -125,12 +140,12 @@ class MlflowRegistryMirror:
 
         try:
             return str(await self._run(work))
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             log.warning("mlflow register failed: %s", type(e).__name__)
-            return None
+            raise  # an outage propagates so the resync circuit trips (ADR-0014)
 
     async def _set_alias(self, alias: str, version: str | None) -> bool:
-        """Set `alias` to `version`, or remove it when version is None. Never raises."""
+        """Set `alias` to `version`, or remove it when version is None. Raises on an outage."""
 
         def work() -> None:
             c = self._client()
@@ -141,14 +156,18 @@ class MlflowRegistryMirror:
 
         try:
             await self._run(work)
-            return True
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             log.warning("mlflow alias failed: %s", type(e).__name__)
-            return False
+            raise  # an outage propagates so the resync circuit trips (ADR-0014)
+        return True
 
     async def promote_champion(self, policy: PipelinePolicy) -> bool:
         version = policy.mlflow_model_version
         return version is not None and await self._set_alias("champion", version)
+
+    async def repoint_candidate(self, policy: PipelinePolicy) -> bool:
+        version = policy.mlflow_model_version
+        return version is not None and await self._set_alias("candidate", version)
 
     async def set_rolled_back(
         self, policy: PipelinePolicy, previous: PipelinePolicy | None

@@ -378,7 +378,7 @@ async def test_outbox_only_unsynced_and_idempotent() -> None:
     assert (await repo.get(b.policy_id)).mlflow_synced  # type: ignore[union-attr]
 
 
-async def test_outbox_partial_failure_does_not_block_rest_and_limit() -> None:
+async def test_outbox_failure_stops_the_cycle_and_resumes_when_fixed() -> None:
     gate, repo, mirror, _ = make(down=True)
     ps = [
         await gate.declare(draft(index_version=f"v{i}", ingest_run_id=f"r{i}"), declared_by="t")
@@ -392,8 +392,10 @@ async def test_outbox_partial_failure_does_not_block_rest_and_limit() -> None:
             return await super().register_candidate(policy)
 
     flaky = Flaky()
-    assert await sync_pending(repo, flaky) == 3
+    # ADR-0014 circuit: the oldest policy fails, so the cycle stops and the rest wait
+    assert await sync_pending(repo, flaky) == 0
     assert (await repo.get(ps[0].policy_id)).mlflow_synced is False  # type: ignore[union-attr]
+    assert len(await repo.list_unsynced(10)) == 4
     assert await sync_pending(repo, flaky, limit=1) == 0  # oldest is the failing one: bounded
 
 
@@ -428,6 +430,8 @@ async def test_mark_synced_failure_never_raises() -> None:
 async def test_commit_resets_synced_and_resync_promotes_champion() -> None:
     gate, repo, mirror, _ = make()
     pid = await reach(gate, S.COMMITTED)
+    assert not (await repo.get(pid)).mlflow_synced  # type: ignore[union-attr]
+    assert await sync_pending(repo, mirror) == 1  # the timer promotes it, not the job
     assert mirror.aliases.get("champion") == mirror.versions[pid]
     assert (await repo.get(pid)).mlflow_synced  # type: ignore[union-attr]
 

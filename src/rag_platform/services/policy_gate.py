@@ -1,6 +1,7 @@
 """PolicyGate: declare intent before embedding, verify after, gate the commit (ADR-0006)."""
 
 import logging
+import time
 import uuid
 from dataclasses import dataclass
 
@@ -120,8 +121,7 @@ class PolicyGate:
             audit_event=self._event("policy.declare", policy, declared_by),
             audit_log=self._audit,
         )
-        await sync_one(self._repo, self._mirror, policy)
-        return policy
+        return policy  # the mirror is reconciled off the job path by the resync timer (ADR-0014)
 
     async def verify(self, policy_id: str, summary: ChunkSummary) -> PipelinePolicy:
         p = await self._get(policy_id)
@@ -174,23 +174,13 @@ class PolicyGate:
         done = await self._move(
             policy_id, PolicyStatus.COMMITTED, eval_run_id=run, action="policy.commit", actor=actor
         )
-        if sync:
-            await sync_one(self._repo, self._mirror, done)
         return done
 
-    async def mark_rolled_back(
-        self, policy_id: str, *, actor: str = "operator", sync: bool = True
-    ) -> PipelinePolicy:
+    async def mark_rolled_back(self, policy_id: str, *, actor: str = "operator") -> PipelinePolicy:
         done = await self._move(
             policy_id, PolicyStatus.ROLLED_BACK, action="policy.rollback", actor=actor
         )
-        if sync:
-            await sync_one(self._repo, self._mirror, done)
         return done
-
-    async def resync(self, p: PipelinePolicy) -> bool:
-        """Mirror a policy after the caller's transaction committed (sync=False callers)."""
-        return await sync_one(self._repo, self._mirror, p)
 
     async def reject(
         self, policy_id: str, reason: RejectReason, *, actor: str = "operator"
@@ -205,33 +195,91 @@ class PolicyGate:
         return done
 
 
+async def _sync_attempt(repo: PolicyRepository, mirror: RegistryMirror, p: PipelinePolicy) -> bool:
+    """Mirror one policy. True when synced, False for a deterministic no (nothing to retry now);
+    raises when the mirror or repository failed."""
+    version = p.mlflow_model_version
+    if version is None:
+        version = await mirror.register_candidate(p)
+        if version is None:
+            return False
+        await repo.record_mlflow_version(p.policy_id, version)  # retries reuse it
+    cur = p.model_copy(update={"mlflow_model_version": version})
+    ok = True
+    if p.status is PolicyStatus.COMMITTED:
+        ok = await mirror.promote_champion(cur)
+    elif p.status is PolicyStatus.ROLLED_BACK:
+        ok = await mirror.set_rolled_back(cur, await repo.get_previous_committed(p))
+    if ok:
+        await repo.mark_synced(p.policy_id, version)
+    return ok
+
+
 async def sync_one(repo: PolicyRepository, mirror: RegistryMirror, p: PipelinePolicy) -> bool:
     """Mirror one policy's current state; set mlflow_synced on success. Never raises."""
     try:
-        version = p.mlflow_model_version
-        if version is None:
-            version = await mirror.register_candidate(p)
-            if version is None:
-                return False
-            await repo.record_mlflow_version(p.policy_id, version)  # retries reuse it
-        cur = p.model_copy(update={"mlflow_model_version": version})
-        ok = True
-        if p.status is PolicyStatus.COMMITTED:
-            ok = await mirror.promote_champion(cur)
-        elif p.status is PolicyStatus.ROLLED_BACK:
-            ok = await mirror.set_rolled_back(cur, await repo.get_previous_committed(p))
-        if ok:
-            await repo.mark_synced(p.policy_id, version)
-        return ok
+        return await _sync_attempt(repo, mirror, p)
     except Exception:  # noqa: BLE001 - best effort by design
         log.warning("mirror sync failed policy=%s", p.policy_id)
         return False
 
 
-async def sync_pending(repo: PolicyRepository, mirror: RegistryMirror, limit: int = 50) -> int:
-    """Outbox runner: retry unsynced policies. Never raises; returns the synced count."""
+@dataclass(frozen=True)
+class SyncCycle:
+    """Result of one outbox cycle: policies synced, and whether the mirror failed (circuit)."""
+
+    synced: int
+    failed: bool
+
+
+async def sync_cycle(
+    repo: PolicyRepository,
+    mirror: RegistryMirror,
+    limit: int = 50,
+    budget_s: float | None = None,
+    repointed: dict[str, str] | None = None,
+) -> SyncCycle:
+    """One outbox cycle, oldest first. Stops at the first exception (an outage: the rest would
+    fail the same way); a deterministic False is skipped. Stops starting new policies once
+    `budget_s` has elapsed. Every cycle then repoints `candidate` at the newest registered policy
+    unless `repointed` (the timer's memory of the last success) already names it. Never raises."""
     try:
         pending = await repo.list_unsynced(limit)
     except Exception:  # noqa: BLE001
-        return 0
-    return sum([int(await sync_one(repo, mirror, p)) for p in pending])
+        return SyncCycle(0, True)
+    deadline = None if budget_s is None else time.monotonic() + budget_s
+    synced = 0
+    for p in pending:
+        if deadline is not None and time.monotonic() >= deadline:
+            break
+        try:
+            ok = await _sync_attempt(repo, mirror, p)
+        except Exception:  # noqa: BLE001 - an outage: the rest would fail the same way
+            log.warning("mirror sync failed policy=%s", p.policy_id)
+            return SyncCycle(synced, True)
+        if ok:
+            synced += 1
+        else:  # deterministic no (e.g. rollback with no previous): stays unsynced, keep going
+            log.info("mirror sync skipped policy=%s", p.policy_id)
+    if deadline is not None and time.monotonic() >= deadline:
+        return SyncCycle(synced, False)
+    try:  # a late registration can leave `candidate` on an older version (R4-4)
+        newest = await repo.latest_registered()
+        last = None if repointed is None else repointed.get("candidate")
+        done = newest is None or last == newest.policy_id or await mirror.repoint_candidate(newest)
+        if done and newest is not None and repointed is not None:
+            repointed["candidate"] = newest.policy_id  # only after success
+    except Exception:  # noqa: BLE001 - an outage: the next cycle repeats it
+        log.warning("mirror candidate repoint failed")
+        return SyncCycle(synced, True)
+    return SyncCycle(synced, False)
+
+
+async def sync_pending(
+    repo: PolicyRepository,
+    mirror: RegistryMirror,
+    limit: int = 50,
+    budget_s: float | None = None,
+) -> int:
+    """Outbox runner: retry unsynced policies. Never raises; returns the synced count."""
+    return (await sync_cycle(repo, mirror, limit, budget_s)).synced

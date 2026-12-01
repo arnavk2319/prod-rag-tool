@@ -101,6 +101,15 @@ class FakePolicyRepository:
         )
         return rows[:limit]
 
+    async def latest_registered(self) -> PipelinePolicy | None:
+        rows = [
+            r
+            for r in self._rows.values()
+            if r.mlflow_model_version is not None
+            and r.status not in (PolicyStatus.REJECTED, PolicyStatus.ROLLED_BACK)
+        ]
+        return max(rows, key=lambda r: r.declared_at, default=None)
+
     async def record_mlflow_version(self, policy_id: str, mlflow_model_version: str) -> None:
         async with self._lock:
             cur = self._rows.get(policy_id)
@@ -157,6 +166,12 @@ class FakeRegistryMirror:
         if self.down or policy.policy_id not in self.versions:
             return False
         self.aliases["champion"] = self.versions[policy.policy_id]
+        return True
+
+    async def repoint_candidate(self, policy: PipelinePolicy) -> bool:
+        if self.down or policy.mlflow_model_version is None:
+            return False
+        self.aliases["candidate"] = policy.mlflow_model_version
         return True
 
     async def set_rolled_back(

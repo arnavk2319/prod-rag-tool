@@ -38,7 +38,9 @@ def test_tags_ids_only_and_truncated() -> None:
     assert len(t["reason"]) == mlflow_mirror.TAG_REASON_MAX
 
 
-async def test_import_failure_returns_none_and_false(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_import_failure_raises_on_calls_and_false_on_unknown_history(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     real = builtins.__import__
 
     def fake(name: str, *a: Any, **k: Any) -> Any:
@@ -49,19 +51,22 @@ async def test_import_failure_returns_none_and_false(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(builtins, "__import__", fake)
     m = MlflowRegistryMirror("http://127.0.0.1:1")
     p = policy().model_copy(update={"mlflow_model_version": "1"})
-    assert await m.register_candidate(p) is None
-    assert await m.promote_champion(p) is False
-    assert await m.set_rolled_back(p, None) is False
+    with pytest.raises(ImportError):  # an outage raises so the resync circuit trips (ADR-0014)
+        await m.register_candidate(p)
+    with pytest.raises(ImportError):
+        await m.promote_champion(p)
+    assert await m.set_rolled_back(p, None) is False  # deterministic no: no call is made
 
 
-async def test_timeout_returns_none(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_timeout_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     m = MlflowRegistryMirror("http://127.0.0.1:1", timeout_s=0.05)
 
     def slow() -> Any:
         time.sleep(0.3)
 
     monkeypatch.setattr(m, "_client", slow)
-    assert await m.register_candidate(policy()) is None
+    with pytest.raises(TimeoutError):
+        await m.register_candidate(policy())
 
 
 async def test_outbox_retries_and_never_raises() -> None:

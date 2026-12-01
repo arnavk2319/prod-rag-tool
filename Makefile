@@ -1,4 +1,4 @@
-.PHONY: seed demo gate clean-clone-test secrets eval eval-full eval-full-real lint test typecheck verify contract-update up migrate up-obs up-llm llm-pull down clean urls doctor status
+.PHONY: test-db seed demo gate clean-clone-test secrets eval eval-full eval-full-real lint test typecheck verify contract-update up migrate up-obs up-llm llm-pull down clean urls doctor status
 
 lint:
 	uv run ruff check . && uv run ruff format --check .
@@ -8,6 +8,10 @@ typecheck:
 
 test:
 	uv run pytest -q
+
+# DB-backed tests with a throwaway Redis (needs a local TEST_DATABASE_URL); see docs/runbook.md
+test-db:
+	./scripts/test_db.sh $(ARGS)
 
 verify:
 	uv run ruff check . && uv run pytest -q
@@ -67,6 +71,7 @@ up-llm: llm-pull
 llm-pull:
 	PROVIDER=$${PROVIDER:-fake} docker compose --profile llm up -d --wait ollama
 	docker compose --profile llm run --rm ollama-pull
+	-uv run python -m rag_platform.llm.warmup
 
 down:
 	docker compose --profile llm --profile obs down

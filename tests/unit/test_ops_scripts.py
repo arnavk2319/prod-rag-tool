@@ -68,8 +68,8 @@ def test_urls_from_env_via_make() -> None:
     assert "127.0.0.1" not in out
 
 
-def _stub_bin(tmp_path: Path) -> Path:
-    """Fake docker so doctor can run without a daemon."""
+def _stub_bin(tmp_path: Path, published: int | None = None) -> Path:
+    """Fake docker for doctor; `published` fakes a port owned by the stack."""
     b = tmp_path / "bin"
     b.mkdir()
     d = b / "docker"
@@ -77,18 +77,22 @@ def _stub_bin(tmp_path: Path) -> Path:
         "#!/bin/sh\n"
         'case "$1" in\n'
         '  info) case "$*" in *MemTotal*) echo 17179869184;; esac; exit 0;;\n'
-        "  compose) echo v2.40.0; exit 0;;\n"
+        '  compose) case "$*" in *ps*) '
+        + (f"echo '{{\"PublishedPort\":{published}}}'" if published else "true")
+        + "; exit 0;; esac; echo v2.40.0; exit 0;;\n"
         "esac\nexit 0\n"
     )
     d.chmod(0o755)
     return b
 
 
-def _doctor(tmp_path: Path, extra: dict[str, str]) -> subprocess.CompletedProcess[str]:
+def _doctor(
+    tmp_path: Path, extra: dict[str, str], published: int | None = None
+) -> subprocess.CompletedProcess[str]:
     env = (
         _clean_env()
         | {
-            "PATH": f"{_stub_bin(tmp_path)}:{os.environ['PATH']}",
+            "PATH": f"{_stub_bin(tmp_path, published)}:{os.environ['PATH']}",
             "DOCTOR_MIN_DISK_GB": "0",
         }
         | extra
@@ -112,6 +116,20 @@ def test_doctor_names_occupied_port(tmp_path: Path) -> None:
         r = _doctor(tmp_path, free | {"GRAFANA_PORT": port})
     assert r.returncode != 0
     assert "GRAFANA_PORT" in r.stderr and port in r.stderr
+
+
+def test_doctor_allows_port_owned_by_stack(tmp_path: Path) -> None:
+    free = {v: str(_free_port()) for v in VARS}
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        s.listen()
+        port = s.getsockname()[1]
+        r = _doctor(tmp_path, free | {"API_PORT": str(port)}, published=port)
+        (tmp_path / "b").mkdir()
+        foreign = _doctor(tmp_path / "b", free | {"GRAFANA_PORT": str(port)}, published=port + 1)
+    assert r.returncode == 0, r.stderr
+    assert "in use by this stack" in r.stdout
+    assert foreign.returncode != 0 and "GRAFANA_PORT" in foreign.stderr
 
 
 def test_doctor_passes_when_ports_free(tmp_path: Path) -> None:

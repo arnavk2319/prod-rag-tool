@@ -140,7 +140,7 @@ async def test_promote_without_version_is_false_and_no_calls(stub: type[StubClie
 
 @pytest.mark.parametrize("op", ["register", "promote", "rollback"])
 @pytest.mark.parametrize("fail", ["*", "create_model_version", "set_registered_model_alias"])
-async def test_exceptions_in_calls_never_propagate(
+async def test_exceptions_in_calls_raise_for_the_resync_circuit(
     stub: type[StubClient], op: str, fail: str
 ) -> None:
     if op != "register" and fail == "create_model_version":
@@ -149,9 +149,11 @@ async def test_exceptions_in_calls_never_propagate(
     m = MlflowRegistryMirror("u")
     p = pol(version="2")
     if op == "register":
-        assert await m.register_candidate(p) is None
+        with pytest.raises(RuntimeError):
+            await m.register_candidate(p)
     elif op == "promote":
-        assert await m.promote_champion(p) is False
+        with pytest.raises(RuntimeError):
+            await m.promote_champion(p)
     else:
         stub.fail = "*"
         assert await m.set_rolled_back(p, None) is False
@@ -163,7 +165,7 @@ async def test_register_existing_model_error_is_tolerated(stub: type[StubClient]
 
 
 @pytest.mark.parametrize("exc", [ImportError, ModuleNotFoundError, OSError])
-async def test_import_failure_never_propagates(
+async def test_import_failure_raises_for_the_resync_circuit(
     monkeypatch: pytest.MonkeyPatch, exc: type[Exception]
 ) -> None:
     import builtins
@@ -179,17 +181,21 @@ async def test_import_failure_never_propagates(
     monkeypatch.delitem(sys.modules, "mlflow.tracking", raising=False)
     monkeypatch.setattr(builtins, "__import__", fake)
     m = MlflowRegistryMirror("u")
-    assert await m.register_candidate(pol()) is None
-    assert await m.promote_champion(pol(version="1")) is False
-    assert await m.set_rolled_back(pol(version="1"), None) is False
+    with pytest.raises(exc):
+        await m.register_candidate(pol())
+    with pytest.raises(exc):
+        await m.promote_champion(pol(version="1"))
+    assert await m.set_rolled_back(pol(version="1"), None) is False  # deterministic no
 
 
-async def test_timeout_returns_quickly_and_does_not_raise(stub: type[StubClient]) -> None:
+async def test_timeout_raises_quickly(stub: type[StubClient]) -> None:
     stub.sleep = 0.5
     m = MlflowRegistryMirror("u", timeout_s=0.05)
     t0 = time.monotonic()
-    assert await m.register_candidate(pol()) is None
-    assert await m.promote_champion(pol(version="1")) is False
+    with pytest.raises(TimeoutError):
+        await m.register_candidate(pol())
+    with pytest.raises(TimeoutError):
+        await m.promote_champion(pol(version="1"))
     assert time.monotonic() - t0 < 0.4
 
 
@@ -207,9 +213,10 @@ async def test_rollback_restores_previous_champion_mlflow(stub: type[StubClient]
 
 
 async def test_rollback_restores_previous_champion_via_gate() -> None:
+    from rag_platform.services.policy_gate import sync_pending
     from tests.unit.test_policy_gate import OK, make
 
-    gate, _, mirror, _ = make()
+    gate, repo, mirror, _ = make()
     ids = []
     for i in (1, 2):
         parent = ids[0] if ids else None
@@ -222,6 +229,7 @@ async def test_rollback_restores_previous_champion_via_gate() -> None:
         await gate.mark_committed(p.policy_id)
         ids.append(p.policy_id)
     await gate.mark_rolled_back(ids[1])
+    await sync_pending(repo, mirror)  # aliases are reconciled by the timer, not the job (ADR-0014)
     assert mirror.aliases.get("champion") == mirror.versions[ids[0]]
 
 
@@ -250,7 +258,8 @@ async def test_timeout_then_recovery_registers_on_a_later_attempt(
 async def test_attempts_are_bounded(stub: type[StubClient]) -> None:
     stub.fail = "search_model_versions"
     m = MlflowRegistryMirror("u", attempts=3)
-    assert await m.register_candidate(pol()) is None
+    with pytest.raises(RuntimeError):
+        await m.register_candidate(pol())
     assert len([e for e in stub.log if e[0] == "search_model_versions"]) == 3
 
 
@@ -259,7 +268,8 @@ async def test_retry_logs_class_name_only(
 ) -> None:
     stub.fail = "*"
     caplog.set_level("DEBUG")
-    assert await MlflowRegistryMirror("u", attempts=2).register_candidate(pol()) is None
+    with pytest.raises(RuntimeError):
+        await MlflowRegistryMirror("u", attempts=2).register_candidate(pol())
     assert "RuntimeError" in caplog.text
     assert "secret" not in caplog.text
 

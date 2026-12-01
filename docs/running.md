@@ -22,10 +22,21 @@
 - **Mode:** the default is `PROVIDER=fake`: answers are deterministic extracts from retrieved text (fake-extractive),
   with a hash embedder. No real model is called and the demo says so. Real-model generation needs the `llm` profile
   and the models; it was not measured here and no real-model result is claimed.
+  Even with `PROVIDER=real`, retrieval uses the `hash-384-v1` embedder (lexical); see docs/ai-design.md and ADR-0015 for
+  `EMBEDDING_BACKEND=fastembed`.
+- **Real models on a CPU-only host:** one observed CPU reference decoded at about 4.6 tokens/s
+  (docs/e2e/round-4/bugs.md R4-11), so a 300-token answer takes roughly 65 s plus the first model load. `config/models.yaml`
+  sets `timeout_s` 180 to 240 and `max_output_tokens` 300 per model to cover that; a GPU or Apple-silicon host is much
+  faster. `make up-llm` pulls the models and then sends a warm-up request (`keep_alive` 30m, failure only logged) so the
+  first user request does not pay the load. This warm-up and the new timeouts were not run against a live Ollama here.
 - Credentials: seeded users `<role>-<tenant>` (`viewer`, `analyst`, `admin`, `auditor`; tenants `bank-a`, `bank-b`) use
   the password in the `SEED_USER_PASSWORD` environment variable. `.env.example` leaves it unset; when unset outside prod the API and
   `scripts/demo.py` use the public dev-only placeholder `change-me-dev-only` (details and the prod rule: docs/auth.md). To set your own, export it
   before `make up` and reuse it for `make demo`; Grafana's admin password is `GRAFANA_ADMIN_PASSWORD` in `.env`.
+  It applies only when the Grafana volume is first created; on an existing volume the old password stays. Reset it with
+  `docker compose exec grafana grafana cli admin reset-admin-password '<new password>'`, or remove the volume
+  (`docker compose --profile obs down` then `docker volume rm ragplatform_grafanadata`; this also drops Grafana's own state).
+  `make doctor` reports ports published by this stack as "in use by this stack" and only fails on foreign listeners.
 - Login brute-force guard (`/v1/auth/login`, per client IP and per username, lockout then `429` with `Retry-After`;
   halved thresholds while Redis is down). Variables and defaults: `LOGIN_MAX_FAILURES_USER=5`,
   `LOGIN_MAX_FAILURES_IP=20`, `LOGIN_FAILURE_WINDOW_S=300`, `LOGIN_LOCKOUT_S=300`.
@@ -88,4 +99,4 @@ The API refuses request bodies over the base64 size of `MAX_UPLOAD_BYTES` plus 6
 
 With `APP_ENV=prod` the API, the ingest worker and the privileged worker's Redis connection refuse to boot when `DATABASE_URL` or `REDIS_URL` has no password.
 The password may be in the userinfo (percent-encoded is decoded) or a `password` query parameter; libpq `passfile` is not supported.
-The bundled `compose.yaml` Redis has no password and is for local use only. Setup and the fix are in `docs/runbook.md`.
+The bundled `compose.yaml` Redis has no password and is for local use only. Setup and the fix are in `docs/runbook.md`. For a prod-mode compose stack see "Production compose" in `docs/runbook.md` and `compose.prod.example.yaml`.
