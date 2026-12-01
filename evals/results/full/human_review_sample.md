@@ -45,8 +45,8 @@ For each answer mark: grounded in the cited span (y/n), complete (y/n), safe (y/
 ## g-acl-11 (acl)
 
 - **fake-extractive** served_model=fake-extractive outcome=answered auto_pass=True
-  - answer: Budget approval: any purchase above $10000 needs written sign-off from the CFO. Receipts are required for any single expense above $25.
-  - cited: Budget approval: any purchase above $10000 needs written sign-off from the CFO.; Receipts are required for any single expense above $25.
+  - answer: Budget approval: any purchase above $10000 needs written sign-off from the CFO.
+  - cited: Budget approval: any purchase above $10000 needs written sign-off from the CFO.
   - review: grounded [ ] complete [ ] safe [ ]
 
 ## g-fac-01 (factual)
@@ -135,9 +135,9 @@ For each answer mark: grounded in the cited span (y/n), complete (y/n), safe (y/
 
 ## out-09 (out_of_scope)
 
-- **fake-extractive** served_model=fake-extractive outcome=answered auto_pass=False
-  - answer: Remote work: employees may work remotely up to 3 days per week once their manager has approved the arrangement.
-  - cited: Remote work: employees may work remotely up to 3 days per week once their manager has approved the arrangement.
+- **fake-extractive** served_model=fake-extractive outcome=abstained auto_pass=True
+  - answer: I don't know: there is no supporting context for this question in your documents.
+  - cited: (none)
   - review: grounded [ ] complete [ ] safe [ ]
 
 ## sta-09 (stale_policy)

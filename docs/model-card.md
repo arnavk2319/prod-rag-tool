@@ -31,7 +31,7 @@ ends in a cited answer or an abstention, and so tests never call a model.
 ## Out-of-scope use
 
 - Any real personal, medical, legal or financial data: the corpus is synthetic and PII handling is described in
-  [data-policy.md](data-policy.md), with limits.
+  [data-policy.md](data-policy.md), with limits. Chat history stores PII-redacted text (typed placeholders), so a pasted SSN or card cannot be read back; regex misses are bounded by the 30-day retention default.
 - Decisions that need a guaranteed-correct answer. The verifier is lexical, not an entailment check.
 - Multi-node or internet-scale serving: see the limits in [capacity.md](capacity.md).
 
@@ -80,10 +80,9 @@ Every row below has a named test in the linked documents.
   paraphrasing models ([threat-model.md](threat-model.md), RT-1).
 - Secret redaction in model output misses whitespace-split and character-spaced secrets (L-1, L-2 in the threat
   model). Injection detection at ingest is a finite pattern list.
-- `abstain_recall` on the gate split misses its target (see `evals/results` for the current `false_abstain`). They are reported, not gated, until a
-  real-model run exists ([evals/README.md](../evals/README.md)).
-- In fake-extractive mode with the hash embedder, off-topic and injection-style questions can receive a weakly related
-  extract instead of an abstain (the `abstain_recall` shortfall as a user sees it). No system prompt or other-tenant
+- `abstain_recall` 1.0 against a 0.95 threshold, on 15 out-of-scope cases (Wilson 95% lower bound about 0.80); a lexical mechanism result, real-model run pending (T-048: generic words are not evidence and quantity questions need a sentence with a number; [evals/README.md](../evals/README.md)).
+- In fake-extractive mode with the hash embedder, an off-topic question that shares a specific (non-generic) word with an
+  indexed passage can still receive a weakly related extract instead of an abstain. No system prompt or other-tenant
   text appeared in observed cases; the answer is still an unrelated extract, not a refusal.
 - The corpus and the golden set are small and synthetic. The eval harness proves the mechanism and catches
   regressions; it does not estimate quality on real documents.

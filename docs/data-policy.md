@@ -117,3 +117,7 @@ asserts none reach logs or `/metrics`. Other coverage is per component, as liste
 - A per-tenant platform admin: versions, the alias and flags are global ([api-contract.md](api-contract.md)).
 - The audit log is hash chained but has no external anchor.
 - Cross-tenant tests use synthetic tenants on one node.
+
+## PII in chat messages
+
+Questions and answers are redacted (the ingest classifier: SSN/SIN, cards with a Luhn check, email, phone, account numbers) before they are written to `chat_messages`, so history shows text such as "my SSN is [SIN]" and the raw value cannot be recovered. Generation, rewrite and retrieval use the original text in memory for that one request; cache keys use the redacted, normalised text; citations hold ids and spans only. `CHAT_REDACT_BEFORE_STORE` (default on) switches this; `CHAT_RETENTION_DAYS` (default 30) is the backstop: `python -m rag_platform.jobs.chat_retention retention` deletes older messages and empty sessions and `... backfill` redacts rows written before this change. Both run on the owner connection (`DATABASE_ADMIN_URL`), are idempotent and write one audit row per run. Regexes can miss novel formats; the retention window bounds that exposure. Tests: `tests/api/test_chat_pii.py`. ADR-0013.

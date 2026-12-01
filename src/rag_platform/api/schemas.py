@@ -364,6 +364,7 @@ class AuditEntry(BaseModel):
     action: str
     target: str
     hash: str
+    detail: dict[str, Any] = {}
 
 
 class AuditPage(BaseModel):

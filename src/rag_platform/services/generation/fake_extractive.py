@@ -20,6 +20,7 @@ SERVED_MODEL = "fake-extractive"
 SERVED_LABEL = "fallback answer, no LLM"
 MIN_OVERLAP = 1
 EXTRA_OVERLAP = 2  # a further passage adds a claim only on a stronger match (multi-part questions)
+EXTRA_RATIO = 0.5  # ...and only if it scores at least this fraction of the best passage (R2-5)
 MAX_CLAIMS = 3
 _STOP = frozenset(
     [
@@ -43,6 +44,36 @@ _STOP = frozenset(
         "were",
     ]
 )
+# Boilerplate words that appear in nearly every business document and in off-topic questions
+# alike ("the company's policy on ...", "explain how it works"): they never count as evidence.
+_GENERIC = frozenset(
+    [
+        "company",
+        "policy",
+        "employee",
+        "work",
+        "current",
+        "explain",
+        "many",
+        "much",
+        "doe",
+        "there",
+        "about",
+        "tell",
+    ]
+)
+# A question asking for a quantity needs a supporting sentence that states one.
+_QUANTITY = re.compile(
+    r"\b(how\s+(many|much|long|often|soon|fast|early|late|far)|percent(age)?|rate|amount|price)\b",
+    re.IGNORECASE,
+)
+_NUMBER = re.compile(
+    r"\d|\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen"
+    r"|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy"
+    r"|eighty|ninety|hundred|thousand|half|quarter|once|twice|daily|weekly|monthly|annual"
+    r"|week|day|month|year|hour|minute|second|business)s?\b",
+    re.IGNORECASE,
+)
 _SPLIT = re.compile(r"(?<=[.!?])\s+|\n+")
 
 
@@ -58,10 +89,13 @@ def _keywords(text: str) -> set[str]:
 
 
 def _best_sentence(question: str, text: str) -> tuple[str, int]:
-    q = _keywords(question)
+    q = _keywords(question) - _GENERIC
+    needs_number = _QUANTITY.search(question) is not None
     best, score = "", 0
     for part in _SPLIT.split(text):
         sent = part.strip()
+        if needs_number and _NUMBER.search(sent) is None:
+            continue
         s = len(q & _keywords(sent))
         if s > score and len(sent) >= MIN_QUOTE_CHARS and find_injection(sent) is None:
             best, score = sent, s
@@ -79,7 +113,12 @@ def answer(question: str, context: Sequence[PackedUnit]) -> FakeAnswer:
         if score >= MIN_OVERLAP:
             hits.append((sent, score, unit))
     hits.sort(key=lambda h: -h[1])  # stable: ties keep unit order
-    keep = [h for i, h in enumerate(hits) if i == 0 or h[1] >= EXTRA_OVERLAP][:MAX_CLAIMS]
+    top = hits[0][1] if hits else 0
+    keep = [
+        h
+        for i, h in enumerate(hits)
+        if i == 0 or (h[1] >= EXTRA_OVERLAP and h[1] >= top * EXTRA_RATIO)
+    ][:MAX_CLAIMS]
     if not keep:
         body = {"answer": "", "claims": [], "abstain": True}
     else:

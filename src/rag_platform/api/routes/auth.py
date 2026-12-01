@@ -64,7 +64,7 @@ async def get_config(
             honesty_text=HONESTY_TEXT,
             service_links=[],
         )
-    chain = [m.name for m in build_llm_client().chain.enabled_models()]
+    chain = [m.name for m in build_llm_client(provider_mode=s.provider).chain.enabled_models()]
     return ConfigResponse(
         env=s.app_env,
         version=app_version(),
