@@ -87,10 +87,19 @@ describe('index versions', () => {
     renderApp('/index-versions');
     const commit = await screen.findByRole('button', { name: 'Commit idx_3' });
     expect(commit).toHaveAttribute('aria-disabled', 'true');
-    expect(commit).toHaveAccessibleDescription(/gate has not passed/);
+    expect(commit).toHaveAccessibleDescription(/data gate failed/);
     await user.click(commit);
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(posted).toBe(false);
+  });
+
+  it('staged with gate not yet run (null): commit is enabled and the gate state is explained', async () => {
+    versionsAre([version({ status: 'staged', gate_passed: null, gate_metrics: {} })]);
+    as('admin');
+    renderApp('/index-versions');
+    const commit = await screen.findByRole('button', { name: 'Commit idx_3' });
+    expect(commit).not.toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByText('Gate runs on commit')).toBeInTheDocument();
   });
 
   it('gate passed: request is sent only after confirming; dialog names the version', async () => {
