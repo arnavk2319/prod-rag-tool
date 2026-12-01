@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_MODELS_PATH = Path(__file__).resolve().parents[3] / "config" / "models.yaml"
 
@@ -58,6 +59,28 @@ class ChainConfig(BaseModel):
         return [m for m in self.models if m.enabled]
 
 
+class _OllamaOverride(BaseSettings):
+    """Optional `OLLAMA_BASE_URL`; unset (None) leaves the models.yaml value untouched."""
+
+    model_config = SettingsConfigDict(extra="ignore", case_sensitive=False)
+
+    ollama_base_url: str | None = None
+
+
+def _ollama_root(url: str) -> str:
+    """Provider appends `/v1/chat/completions`; accept the OpenAI-style `.../v1` form too."""
+    u = url.strip().rstrip("/")
+    return u[:-3].rstrip("/") if u.endswith("/v1") else u
+
+
 def load_chain_config(path: Path | str | None = None) -> ChainConfig:
     p = Path(path) if path else DEFAULT_MODELS_PATH
-    return ChainConfig.model_validate(json.loads(p.read_text(encoding="utf-8")))
+    cfg = ChainConfig.model_validate(json.loads(p.read_text(encoding="utf-8")))
+    override = _OllamaOverride().ollama_base_url
+    if override and override.strip():
+        root = _ollama_root(override)
+        if root:
+            for m in cfg.models:
+                if m.kind == "ollama":
+                    m.base_url = root
+    return cfg
