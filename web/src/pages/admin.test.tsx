@@ -256,6 +256,19 @@ describe('system', () => {
     expect(within(table).getByText('not started')).toBeInTheDocument();
   });
 
+  it('renders all three tool links with overridden ports', async () => {
+    health([
+      { name: 'mlflow', status: 'ok', link: 'http://example.test:5055', detail: null },
+      { name: 'prometheus', status: 'ok', link: 'http://example.test:9191', detail: null },
+      { name: 'grafana', status: 'ok', link: 'http://example.test:3300', detail: null },
+    ]);
+    as('admin');
+    renderApp('/system');
+    expect(await screen.findByRole('link', { name: 'Open MLflow' })).toHaveAttribute('href', 'http://example.test:5055/');
+    expect(screen.getByRole('link', { name: 'Open Prometheus' })).toHaveAttribute('href', 'http://example.test:9191/');
+    expect(screen.getByRole('link', { name: 'Open Grafana' })).toHaveAttribute('href', 'http://example.test:3300/');
+  });
+
   it('a changed base URL changes the href; javascript: links are not rendered', async () => {
     health([
       { name: 'grafana', status: 'ok', link: 'https://console.example.test:3000', detail: null },
