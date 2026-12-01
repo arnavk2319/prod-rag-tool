@@ -1,0 +1,43 @@
+# Production override example. Use with the base file:
+#   docker compose -f compose.yaml -f compose.prod.example.yaml up -d
+# Copy and adapt it; it commits no secret. Every ${VAR:?} below must be set in the environment
+# (or an untracked env file) or compose refuses to start. See "Production compose" in docs/runbook.md.
+#
+# Also set in the environment: APP_ENV=prod, PROVIDER=real, a JWT_SIGNING_KEY and ADMIN_JOB_HMAC_KEY of
+# at least 32 random characters, and strong POSTGRES_PASSWORD, RAG_OWNER_PASSWORD, RAG_SVC_PASSWORD.
+# REDIS_PASSWORD, RAG_OWNER_PASSWORD and RAG_SVC_PASSWORD must be URL-safe (letters, digits, - . _ ~).
+
+x-prod-env: &prod-env
+  APP_ENV: prod
+  REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD (URL-safe)}@redis:6379/0
+  SEED_USER_PASSWORD: ${SEED_USER_PASSWORD:?set SEED_USER_PASSWORD}
+
+services:
+  api:
+    environment:
+      <<: *prod-env
+  worker:
+    environment:
+      <<: *prod-env
+  dbadmin:
+    environment:
+      <<: *prod-env
+  mlflow:
+    environment:
+      <<: *prod-env
+  redis:
+    # same flags as compose.yaml plus requirepass; the command list is replaced, not merged
+    command:
+      - redis-server
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --maxmemory
+      - 128mb
+      - --maxmemory-policy
+      - allkeys-lru
+      - --requirepass
+      - ${REDIS_PASSWORD:?set REDIS_PASSWORD (URL-safe)}
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?set REDIS_PASSWORD (URL-safe)}
