@@ -179,6 +179,7 @@ Registered architecture decision records (ADRs) in `docs/decisions/`:
 | `ADR-0011-connection-pooling-and-tenant-context.md` | ADR-0011 Connection pooling and tenant context |
 | `ADR-0012-audit-detail-exposure.md` | ADR-0012 Expose audit `detail` in the audit API |
 | `ADR-0013-chat-message-pii.md` | ADR-0013 PII in stored chat messages |
+| `ADR-0014-mlflow-off-job-path.md` | ADR-0014 Keep MLflow off the ingest job path |
 <!-- generated:adrs end -->
 
 ## 4. Decisions

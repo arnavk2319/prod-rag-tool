@@ -173,11 +173,10 @@ class IndexVersionService:
             live = await self._store.live(c)
             if row["parent_version"] != (live[0] if live else None):
                 raise StaleVersion("the live version moved since this version was built")
-            done = await self._gate.mark_committed(policy.policy_id, actor=actor, sync=False)
+            await self._gate.mark_committed(policy.policy_id, actor=actor)
             await self._store.set_alias(c, index_version, live[0] if live else None)
             if self._on_swap is not None:
                 await self._on_swap()
-        await self._gate.resync(done)
         log.info("index.commit", index_version=index_version, previous=live[0] if live else None)
         return res
 
@@ -199,9 +198,8 @@ class IndexVersionService:
             policy = await self._policies.get_for_version(live[0])
             if policy is None:
                 raise NotFound("live version has no policy")
-            done = await self._gate.mark_rolled_back(policy.policy_id, actor=actor, sync=False)
+            await self._gate.mark_rolled_back(policy.policy_id, actor=actor)
             await self._store.set_alias(c, target, live[0])
-        await self._gate.resync(done)
         log.info("index.rollback", from_version=live[0], to_version=target)
         return str(target)
 

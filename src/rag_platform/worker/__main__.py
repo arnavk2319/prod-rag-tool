@@ -4,6 +4,7 @@ import asyncio
 import socket
 
 from rag_platform.adapters._pg import close_pools, open_pool
+from rag_platform.adapters.mlflow_mirror import shutdown_pool
 from rag_platform.adapters.redis_job_queue import RedisJobQueue
 from rag_platform.auth.boot_guard import assert_urls_have_passwords
 from rag_platform.ingest_settings import get_ingest_settings
@@ -28,13 +29,20 @@ async def _main() -> None:
     )  # fmt: skip
     stop = asyncio.Event()
     resync = asyncio.create_task(
-        resync_loop(ingest.policies, ingest.mirror, stop, interval_s=ing.mlflow_resync_interval_s)
+        resync_loop(
+            ingest.policies,
+            ingest.mirror,
+            stop,
+            interval_s=ing.mlflow_resync_interval_s,
+            budget_s=ing.mlflow_resync_budget_s,
+        )  # fmt: skip
     )
     try:
         await worker.run(stop)
     finally:
         stop.set()
         await resync
+        shutdown_pool()
         await close_pools()
 
 

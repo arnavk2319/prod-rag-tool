@@ -279,10 +279,14 @@ async def test_mirror_down_does_not_block_lifecycle() -> None:
 async def test_mirror_up_sets_candidate_then_champion() -> None:
     gate, repo, mirror, _ = make()
     p = await gate.declare(draft(), declared_by="t")
+    assert not mirror.aliases  # declare no longer touches the mirror (ADR-0014)
+    await sync_pending(repo, mirror, 10)
     assert mirror.aliases["candidate"] and (await repo.get(p.policy_id)).mlflow_synced  # type: ignore[union-attr]
     await gate.verify(p.policy_id, OK)
     await gate.mark_indexed(p.policy_id)
     await gate.mark_committed(p.policy_id)
+    assert "champion" not in mirror.aliases  # alias lags until the next resync cycle
+    await sync_pending(repo, mirror, 10)
     assert "champion" in mirror.aliases
 
 
@@ -373,6 +377,7 @@ async def test_retry_reuses_registered_version_and_registers_once() -> None:
     gate = PolicyGate(repo, FakeAuditLog(), FakeClock(), mirror, None)
     pid = await to_indexed(gate, draft())
     await gate.mark_committed(pid)
+    assert await sync_pending(repo, mirror, 10) == 0  # first cycle: promote fails, version kept
     got = await repo.get(pid)
     assert got is not None and not got.mlflow_synced and got.mlflow_model_version
     assert await sync_pending(repo, mirror, 10) == 1
@@ -384,10 +389,13 @@ async def test_rollback_without_known_previous_stays_unsynced() -> None:
     gate, repo, mirror, _ = make()
     pid = await to_indexed(gate, draft())
     await gate.mark_committed(pid)
+    await sync_pending(repo, mirror, 10)  # the timer promotes the committed version
+    champion = mirror.aliases["champion"]
     await gate.mark_rolled_back(pid)
+    await sync_pending(repo, mirror, 10)  # no known previous: stays unsynced
     got = await repo.get(pid)
     assert got is not None and not got.mlflow_synced
-    assert "champion" in mirror.aliases  # never deleted on unknown history
+    assert mirror.aliases["champion"] == champion  # never deleted or moved on unknown history
 
 
 async def test_unsynced_promote_in_committed_order() -> None:
