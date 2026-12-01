@@ -10,6 +10,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 _DEV_JWT_KEY = "change-me-dev-only"
 _MIN_JWT_KEY_LEN = 32
 _DEV_PASSWORDS = frozenset({"rag", "change-me", "change-me-dev-only", "password", "postgres"})
+_DEV_PASSWORD_PREFIX = "dev-only-"  # noqa: S105
 
 
 class Settings(BaseSettings):
@@ -57,7 +58,10 @@ class Settings(BaseSettings):
             )
         for name in ("database_url", "redis_url"):
             password = urlsplit(getattr(self, name)).password
-            if password is not None and password.lower() in _DEV_PASSWORDS:
+            if password is not None and (
+                password.lower() in _DEV_PASSWORDS
+                or password.lower().startswith(_DEV_PASSWORD_PREFIX)
+            ):
                 raise ValueError(f"{name} embeds a dev placeholder password when app_env=prod")
         if self.provider == "fake":
             raise ValueError("provider must not be 'fake' when app_env=prod")
