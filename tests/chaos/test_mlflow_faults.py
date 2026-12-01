@@ -12,7 +12,7 @@ from rag_platform.adapters.mlflow_mirror import MlflowRegistryMirror
 from rag_platform.services.registry import PointerCache
 
 
-async def test_mlflow_unreachable_mirror_returns_failure_not_exception(
+async def test_mlflow_unreachable_mirror_raises_so_the_resync_circuit_trips(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     m = MlflowRegistryMirror("http://mlflow.invalid:5000", timeout_s=1.0)
@@ -22,9 +22,12 @@ async def test_mlflow_unreachable_mirror_returns_failure_not_exception(
 
     monkeypatch.setattr(m, "_client", refuse)
     p = make_policy()
-    assert await m.register_candidate(p) is None
-    assert await m.promote_champion(p.model_copy(update={"mlflow_model_version": "1"})) is False
-    assert await m._set_alias("candidate", None) is False  # noqa: SLF001
+    with pytest.raises(ConnectionError):
+        await m.register_candidate(p)
+    with pytest.raises(ConnectionError):
+        await m.promote_champion(p.model_copy(update={"mlflow_model_version": "1"}))
+    with pytest.raises(ConnectionError):
+        await m._set_alias("candidate", None)  # noqa: SLF001
 
 
 async def test_mlflow_hang_is_abandoned_within_the_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -37,7 +40,8 @@ async def test_mlflow_hang_is_abandoned_within_the_timeout(monkeypatch: pytest.M
 
     monkeypatch.setattr(m, "_client", hang)
     try:
-        assert await asyncio.wait_for(m.register_candidate(make_policy()), timeout=3) is None
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(m.register_candidate(make_policy()), timeout=3)
     finally:
         release.set()
 

@@ -43,8 +43,8 @@ Degraded successes are visible in the response (`answer_status`, `served_model`,
 | F-31 | Redis down: idempotency abort | Key is freed after a failure | retry runs again | `tests/chaos/test_kv_faults.py::test_redis_down_idempotency_abort_frees_the_key` |
 | F-32 | Redis failure details | Log carries the error class, never the URL or password | log `error` | `tests/chaos/test_kv_faults.py::test_redis_failure_log_has_error_class_only` |
 | F-33 | Redis down, through the API | Chat answers (cache miss); limits still enforced; 429 uses the envelope | 200 `cache=miss`; 429 `rate_limited` | `tests/chaos/test_api_faults.py::test_redis_down_chat_still_answers_cache_misses_and_limits_hold` |
-| F-34 | MLflow unreachable | Mirror returns None/False, never raises | none (best effort) | `tests/chaos/test_mlflow_faults.py::test_mlflow_unreachable_mirror_returns_failure_not_exception` |
-| F-35 | MLflow hangs | Abandoned after the timeout | returns None within bound | `tests/chaos/test_mlflow_faults.py::test_mlflow_hang_is_abandoned_within_the_timeout` |
+| F-34 | MLflow unreachable | Mirror raises to the resync timer (circuit trips, sleep backs off); ingest never calls it | none (best effort, `mlflow_synced` stays false) | `tests/chaos/test_mlflow_faults.py::test_mlflow_unreachable_mirror_raises_so_the_resync_circuit_trips` |
+| F-35 | MLflow hangs | Abandoned after the timeout | raises within bound | `tests/chaos/test_mlflow_faults.py::test_mlflow_hang_is_abandoned_within_the_timeout` |
 | F-36 | Registry pointer fetch fails | Last known good value; TTL restarts so the DB is not hammered | none | `tests/chaos/test_mlflow_faults.py::test_pointer_cache_survives_a_failing_registry_and_keeps_last_good` |
 | F-37 | Registry pointer lookup fails during a request | Answer is served | `answered` | `tests/chaos/test_mlflow_faults.py::test_answers_are_served_while_the_registry_pointer_lookup_fails` |
 | F-38 | MLflow down during ingest | Job completes; mirror sync is retried later | job `done` | `tests/chaos/test_worker_faults.py::test_mlflow_down_does_not_fail_ingest` |

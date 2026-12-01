@@ -34,6 +34,8 @@ class IngestSettings(BaseSettings):
     mlflow_timeout_s: float = Field(default=5.0, gt=0, le=120)
     mlflow_attempts: int = Field(default=2, ge=1, le=5)
     mlflow_resync_interval_s: float = Field(default=60.0, ge=0, le=86_400)
+    # wall-clock cap per resync cycle: no new policy is started after it (ADR-0014)
+    mlflow_resync_budget_s: float = Field(default=30.0, ge=1, le=600)
 
 
 @lru_cache

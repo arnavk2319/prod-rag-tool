@@ -243,7 +243,8 @@ class PolicyRepository(Protocol):
 
 
 class RegistryMirror(Protocol):
-    """Best-effort MLflow mirror. Implementations must never raise into callers."""
+    """MLflow mirror. Only the resync timer calls it. A connection or timeout error raises (an
+    outage, trips the circuit); None or False means a deterministic no (ADR-0014)."""
 
     async def register_candidate(self, policy: PipelinePolicy) -> str | None:
         """Create the registered-model version with alias candidate; its id, or None on failure."""
