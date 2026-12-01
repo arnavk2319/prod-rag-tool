@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { server } from './mocks/server';
+import { fixtureFor } from './mocks/handlers';
 import { markUnauthorized, setToken, getToken } from './api/auth';
 import { renderApp, stubViewport } from './test/utils';
 
@@ -121,7 +122,8 @@ describe('drawer slot', () => {
 describe('data from the mock server', () => {
   it('renders the footer from GET /v1/config fixture', async () => {
     renderApp();
-    expect(await screen.findByText(/local · v1\.0\.0 · Local models and simulated providers\./)).toBeInTheDocument();
+    const cfg = fixtureFor('get_config', '200') as { env: string; version: string; honesty_text: string };
+    expect(await screen.findByText(`${cfg.env} · v${cfg.version} · ${cfg.honesty_text}`)).toBeInTheDocument();
   });
 
   it('renders the role badge from the GET /v1/me fixture', async () => {
