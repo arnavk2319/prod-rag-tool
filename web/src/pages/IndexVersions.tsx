@@ -25,7 +25,7 @@ function describe(p: Pending): string {
 
 function Gate({ v }: { v: IndexVersion }) {
   const metrics = Object.entries(v.gate_metrics);
-  const verdict = v.gate_passed === true ? 'Gate passed' : v.gate_passed === false ? 'Gate failed' : 'Gate not run';
+  const verdict = v.gate_passed === true ? 'Gate passed' : v.gate_passed === false ? 'Gate failed' : 'Gate runs on commit';
   return (
     <div>
       <span className={v.gate_passed === false ? 'text-danger' : ''}>{verdict}</span>
@@ -62,7 +62,7 @@ export function IndexVersionsPage() {
         key: 'commit',
         label: 'Commit',
         aria: `Commit ${v.version}`,
-        disabledReason: v.gate_passed === true ? undefined : 'The data gate has not passed, so this version cannot be committed.',
+        disabledReason: v.gate_passed === false ? 'The data gate failed, so this version cannot be committed.' : undefined,
         run: { action: 'commit', version: v.version },
       });
     }
