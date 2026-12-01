@@ -34,3 +34,21 @@ def test_audit_dsn_file_wins(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
     assert audit._admin_dsn() == "postgresql://x/y"
     monkeypatch.delenv("DATABASE_ADMIN_URL_FILE")
     assert audit._admin_dsn() == "postgresql://other/z"
+
+
+_PORTS = {"mlflow": ("MLFLOW_PORT", "5000"), "prometheus": ("PROMETHEUS_PORT", "9090"),
+          "grafana": ("GRAFANA_PORT", "3000")}  # fmt: skip
+
+
+def test_system_links_honour_all_tool_ports(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name, (var, _) in _PORTS.items():
+        monkeypatch.delenv(var, raising=False)
+        assert link_for(name, "http://h.test") == f"http://h.test:{_PORTS[name][1]}"
+    for i, (name, (var, _)) in enumerate(_PORTS.items()):
+        monkeypatch.setenv(var, str(6100 + i))
+        assert link_for(name, "http://h.test") == f"http://h.test:{6100 + i}"
+
+
+def test_system_links_ignore_a_bad_port_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PROMETHEUS_PORT", "not-a-port")
+    assert link_for("prometheus", "http://h.test") == "http://h.test:9090"
