@@ -40,3 +40,7 @@ Secrets are masked: the dev seed password and all tokens are omitted.
 
 - Round 2: [round-2/README.md](round-2/README.md)
 - Round 3: [round-3/README.md](round-3/README.md)
+
+## Later rounds
+
+See [round-2](round-2/README.md), [round-3](round-3/README.md) and [round-4](round-4/README.md) (prod boot, loaded host, MLflow re-sync, profiles, web UI and a real local model).
