@@ -22,3 +22,27 @@ Each cycle stops at the first failed call and at `MLFLOW_RESYNC_BUDGET_S` (30 s 
 When MLflow is back the next cycle registers every pending version in commit order. Check:
 `docker compose stop mlflow`, upload documents (jobs succeed), `docker compose start mlflow`,
 wait one interval, and `mlflow_synced` turns true.
+
+## Production compose
+
+The stock `compose.yaml` is for local use: Redis has no password and no service receives
+`SEED_USER_PASSWORD`, so with `APP_ENV=prod` the boot guard refuses to start (by design). To run the
+same stack in prod mode, layer [`compose.prod.example.yaml`](../compose.prod.example.yaml) on top:
+
+```
+APP_ENV=prod PROVIDER=real docker compose -f compose.yaml -f compose.prod.example.yaml up -d
+```
+
+Three variables are required (compose fails with a clear message if one is missing):
+
+| Variable | Used for |
+| --- | --- |
+| `REDIS_PASSWORD` | Redis `--requirepass` and the password in `REDIS_URL` (URL-safe characters only) |
+| `SEED_USER_PASSWORD` | password for the seeded users; prod refuses to boot without one |
+| `REDIS_URL` | built by the override from `REDIS_PASSWORD`; do not set it yourself |
+
+Also set a strong `JWT_SIGNING_KEY` and `ADMIN_JOB_HMAC_KEY` (32+ characters) and non-default
+`POSTGRES_PASSWORD`, `RAG_OWNER_PASSWORD`, `RAG_SVC_PASSWORD`; the compose defaults are dev placeholders
+that the guard does not detect. Check the result with `docker compose -f compose.yaml -f
+compose.prod.example.yaml config` and wait for `api` to report `healthy`. Without the override the guard
+still fails closed. This file is an example: for a real deployment use your orchestrator's secret store.
