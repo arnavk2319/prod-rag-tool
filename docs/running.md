@@ -29,6 +29,26 @@
   sets `timeout_s` 180 to 240 and `max_output_tokens` 300 per model to cover that; a GPU or Apple-silicon host is much
   faster. `make up-llm` pulls the models and then sends a warm-up request (`keep_alive` 30m, failure only logged) so the
   first user request does not pay the load. This warm-up and the new timeouts were not run against a live Ollama here.
+- **Per-request time budget (`REQUEST_TOTAL_BUDGET_S`, default 150, 0 = off):** the whole model chain for one request
+  shares this budget. Each attempt's `timeout_s` is capped by what is left, and no model is started with less than 1 s
+  left. When it runs out the answer degrades to the extractive fallback (`fake-extractive`, mode `fallback`, never cached),
+  or abstains if that is disabled; the trace records a `budget_exhausted` attempt and reason. The request therefore ends
+  within about the budget plus retrieval time (plus the 3 s health probe, which sits outside the cap), not the sum
+  of every `timeout_s`; retry backoff is capped by the budget. A cut made by the budget is not counted against the
+  model's circuit breaker. When the budget (or a client
+  disconnect that cancels the handler) cancels an in-flight call, the HTTP connection is closed, which should make
+  Ollama stop generating for it (not verified against a live Ollama). Not possible: a server that does not notice the closed connection keeps decoding, and the
+  API does not watch for client disconnects on a plain POST, so a request whose client left runs until it finishes or
+  the budget ends. Ollama serves one request at a time by default, so the budget is also what stops abandoned
+  requests queueing behind each other.
+
+  | Host class | Chain order | `timeout_s` per model | `REQUEST_TOTAL_BUDGET_S` |
+  | --- | --- | --- | --- |
+  | CPU-only laptop VM (about 8 GB, about 5 tokens/s) | one small model first (gemma or llama), qwen last or disabled; fake-extractive stays last | 120 to 150 | 150 to 240; one warm call took about 100 s, so the chain is effectively one attempt |
+  | GPU, Apple silicon or hosted | qwen, gemma, llama as in `config/models.yaml` | 30 to 60 | 60 to 90 |
+
+  Order and timeouts are set in `config/models.yaml` (`enabled`, `timeout_s`); these figures are guidance from the
+  round-4 live check and were not re-measured on a clean warm run.
 - Credentials: seeded users `<role>-<tenant>` (`viewer`, `analyst`, `admin`, `auditor`; tenants `bank-a`, `bank-b`) use
   the password in the `SEED_USER_PASSWORD` environment variable. `.env.example` leaves it unset; when unset outside prod the API and
   `scripts/demo.py` use the public dev-only placeholder `change-me-dev-only` (details and the prod rule: docs/auth.md). To set your own, export it
