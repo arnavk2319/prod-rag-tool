@@ -34,10 +34,17 @@ port_in_use() {
     fi
 }
 
+# Host ports published by running containers of this compose project (one per line).
+owned_ports=$(docker compose ps --format json 2>/dev/null | grep -oE '"PublishedPort":[0-9]+' | cut -d: -f2 | sort -u)
+
 check_port() {
     local var=$1 def=$2
     local port="${!var:-$def}"
     if port_in_use "$port"; then
+        if printf '%s\n' "$owned_ports" | grep -qx "$port"; then
+            echo "ok: port $port (env $var) is in use by this stack"
+            return
+        fi
         bad "port $port (env $var) is already in use; free it or set $var"
         case "$port" in
             5000) echo "  hint: on macOS port 5000 is the AirPlay Receiver; turn it off or export MLFLOW_PORT=5001 (keep it exported for make up, seed and demo)" >&2 ;;

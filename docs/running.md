@@ -33,6 +33,10 @@
   the password in the `SEED_USER_PASSWORD` environment variable. `.env.example` leaves it unset; when unset outside prod the API and
   `scripts/demo.py` use the public dev-only placeholder `change-me-dev-only` (details and the prod rule: docs/auth.md). To set your own, export it
   before `make up` and reuse it for `make demo`; Grafana's admin password is `GRAFANA_ADMIN_PASSWORD` in `.env`.
+  It applies only when the Grafana volume is first created; on an existing volume the old password stays. Reset it with
+  `docker compose exec grafana grafana cli admin reset-admin-password '<new password>'`, or remove the volume
+  (`docker compose --profile obs down` then `docker volume rm ragplatform_grafanadata`; this also drops Grafana's own state).
+  `make doctor` reports ports published by this stack as "in use by this stack" and only fails on foreign listeners.
 - Login brute-force guard (`/v1/auth/login`, per client IP and per username, lockout then `429` with `Retry-After`;
   halved thresholds while Redis is down). Variables and defaults: `LOGIN_MAX_FAILURES_USER=5`,
   `LOGIN_MAX_FAILURES_IP=20`, `LOGIN_FAILURE_WINDOW_S=300`, `LOGIN_LOCKOUT_S=300`.
