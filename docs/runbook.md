@@ -65,3 +65,12 @@ Run one pytest process per database at a time. The chat retention and backfill j
 tested as a non-superuser owner (`-k chat_jobs_real_role`); that test fails if
 `FORCE ROW LEVEL SECURITY` is turned on for the chat tables, because the jobs rely on the owner
 being exempt from RLS.
+
+## Worker heartbeat
+
+The ingest worker writes `rag:worker:heartbeat` (worker id and a unix timestamp) every
+`WORKER_HEARTBEAT_INTERVAL_S`, from a task on its own event loop, so a job that runs longer than
+`WORKER_HEARTBEAT_STALE_S` still reads as `ok` in the system health view. A dead process or a
+blocked event loop stops the beats and the worker reads as `down` once the heartbeat is older than
+`WORKER_HEARTBEAT_STALE_S`. Trade-off: a job stuck on an `await` while the loop keeps turning keeps
+beating; watch ingest job age for that case. The heartbeat Redis client is closed on shutdown.
