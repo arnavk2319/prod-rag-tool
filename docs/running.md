@@ -22,6 +22,8 @@
 - **Mode:** the default is `PROVIDER=fake`: answers are deterministic extracts from retrieved text (fake-extractive),
   with a hash embedder. No real model is called and the demo says so. Real-model generation needs the `llm` profile
   and the models; it was not measured here and no real-model result is claimed.
+  Even with `PROVIDER=real`, retrieval uses the `hash-384-v1` embedder (lexical); see docs/ai-design.md and ADR-0015 for
+  `EMBEDDING_BACKEND=fastembed`.
 - **Real models on a CPU-only host:** one observed CPU reference decoded at about 4.6 tokens/s
   (docs/e2e/round-4/bugs.md R4-11), so a 300-token answer takes roughly 65 s plus the first model load. `config/models.yaml`
   sets `timeout_s` 180 to 240 and `max_output_tokens` 300 per model to cover that; a GPU or Apple-silicon host is much
