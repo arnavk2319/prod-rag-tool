@@ -40,6 +40,11 @@ ends in a cited answer or an abstention, and so tests never call a model.
 No real-model measurement exists. The attempt to run the real models (Ollama on CPU inside Docker) was far too slow
 and was parked; running Ollama on the host GPU has not been tried.
 
+CPU requirement: the local models need CPU headroom for roughly 4.6 tokens/s decode (one observed reference on a loaded
+10-cpu Docker VM). Expect tens of seconds per cited answer on a CPU-only host (300 output tokens is about 65 s plus the
+first load); `timeout_s` in `config/models.yaml` is sized for that. If the host is slower, the chain falls back to
+fake-extractive. Not verified on a live host in this change.
+
 | Model | Quality | Latency | Cost | Verify and abstention rates |
 | --- | --- | --- | --- | --- |
 | qwen | not measured | not measured | not measured | not measured |

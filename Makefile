@@ -67,6 +67,7 @@ up-llm: llm-pull
 llm-pull:
 	PROVIDER=$${PROVIDER:-fake} docker compose --profile llm up -d --wait ollama
 	docker compose --profile llm run --rm ollama-pull
+	-uv run python -m rag_platform.llm.warmup
 
 down:
 	docker compose --profile llm --profile obs down
