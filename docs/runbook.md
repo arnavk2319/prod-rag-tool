@@ -46,3 +46,22 @@ Also set a strong `JWT_SIGNING_KEY` and `ADMIN_JOB_HMAC_KEY` (32+ characters) an
 that the guard does not detect. Check the result with `docker compose -f compose.yaml -f
 compose.prod.example.yaml config` and wait for `api` to report `healthy`. Without the override the guard
 still fails closed. This file is an example: for a real deployment use your orchestrator's secret store.
+
+## Running the database tests locally
+
+`make test-db` runs the suite (or `make test-db ARGS="tests/integration -k redis"`) against a local
+Postgres you provide through `TEST_DATABASE_URL` (the tests reset the `public` schema, so the script
+refuses a non-local host) and a throwaway Redis it starts itself:
+
+- the container is named `t-redis-<pid>-<random>`, published on a random `127.0.0.1` port, and
+  `TEST_REDIS_URL` is set for the run;
+- it is removed when the run ends (also on Ctrl-C); only that container is touched;
+- the Redis tests and `test_privileged_roundtrip` therefore run instead of skipping. The MLflow
+  contract tests run when `MLFLOW_CONTRACT_URI` is set in your shell;
+- if a run was killed hard, list leftovers with `docker ps -a --filter name=t-redis-` and remove them
+  by name.
+
+Run one pytest process per database at a time. The chat retention and backfill jobs are also
+tested as a non-superuser owner (`-k chat_jobs_real_role`); that test fails if
+`FORCE ROW LEVEL SECURITY` is turned on for the chat tables, because the jobs rely on the owner
+being exempt from RLS.

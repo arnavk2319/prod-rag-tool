@@ -10,6 +10,7 @@ from rag_platform.auth.boot_guard import assert_urls_have_passwords
 from rag_platform.ingest_settings import get_ingest_settings
 from rag_platform.logging_setup import configure_logging
 from rag_platform.settings import get_settings
+from rag_platform.worker.heartbeat import HeartbeatWriter, ttl_for
 from rag_platform.worker.ingest_worker import IngestWorker
 from rag_platform.worker.resync import resync_loop
 from rag_platform.worker.wiring import Ingest
@@ -26,6 +27,11 @@ async def _main() -> None:
     worker = IngestWorker(
         queue, ingest.pipeline, consumer=socket.gethostname(),
         claim_idle_ms=ing.ingest_claim_idle_ms,
+        heartbeat=HeartbeatWriter.from_url(
+            s.redis_url, socket.gethostname(),
+            interval_s=s.worker_heartbeat_interval_s,
+            ttl_s=ttl_for(s.worker_heartbeat_stale_s),
+        ),
     )  # fmt: skip
     stop = asyncio.Event()
     resync = asyncio.create_task(

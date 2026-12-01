@@ -428,6 +428,7 @@ async def get_system_health(ctx: Ctx) -> SystemHealth:
         mlflow_uri=s.mlflow_tracking_uri,
         ollama_url=s.ollama_base_url,
         postgres=postgres,
+        worker_stale_after_s=s.worker_heartbeat_stale_s,
     )
     reports = await system_health.collect(inputs)
     return SystemHealth(
