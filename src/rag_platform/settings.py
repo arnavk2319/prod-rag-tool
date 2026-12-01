@@ -10,6 +10,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 _DEV_JWT_KEY = "change-me-dev-only"
 _MIN_JWT_KEY_LEN = 32
 _DEV_PASSWORDS = frozenset({"rag", "change-me", "change-me-dev-only", "password", "postgres"})
+_DEV_PASSWORD_PREFIX = "dev-only-"  # noqa: S105
 
 
 class Settings(BaseSettings):
@@ -22,6 +23,8 @@ class Settings(BaseSettings):
     app_env: Literal["local", "ci", "prod"] = "local"
     database_url: str = "postgresql+psycopg://rag:rag@postgres:5432/rag"
     redis_url: str = "redis://redis:6379/0"
+    worker_heartbeat_interval_s: float = Field(default=5.0, ge=0.5, le=60.0)
+    worker_heartbeat_stale_s: int = Field(default=30, ge=5)
     mlflow_tracking_uri: str = "http://mlflow:5000"
     provider: Literal["fake", "real"] = "fake"
     models_file: str = "config/models.yaml"
@@ -57,7 +60,10 @@ class Settings(BaseSettings):
             )
         for name in ("database_url", "redis_url"):
             password = urlsplit(getattr(self, name)).password
-            if password is not None and password.lower() in _DEV_PASSWORDS:
+            if password is not None and (
+                password.lower() in _DEV_PASSWORDS
+                or password.lower().startswith(_DEV_PASSWORD_PREFIX)
+            ):
                 raise ValueError(f"{name} embeds a dev placeholder password when app_env=prod")
         if self.provider == "fake":
             raise ValueError("provider must not be 'fake' when app_env=prod")

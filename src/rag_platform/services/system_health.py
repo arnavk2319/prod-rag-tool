@@ -8,6 +8,7 @@ text, so a connection string can not leak into the body.
 import asyncio
 import os
 import socket
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import StrEnum
@@ -82,11 +83,32 @@ class HealthInputs:
     mlflow_uri: str
     ollama_url: str
     postgres: Probe
+    worker_stale_after_s: int = 30
     probes: dict[str, Probe] | None = None  # override any service (tests)
 
 
-async def _worker() -> tuple[ServiceStatus, str | None]:
-    return ServiceStatus.not_started, "no worker heartbeat is reported yet"
+def worker_probe(redis_url: str, stale_after_s: int) -> Probe:
+    """ok when the heartbeat is fresh; down (stale or missing/expired) otherwise."""
+
+    async def probe() -> tuple[ServiceStatus, str | None]:
+        from redis.asyncio import Redis
+
+        from rag_platform.worker.heartbeat import read_heartbeat
+
+        client = Redis.from_url(redis_url, decode_responses=True, socket_timeout=1.0)
+        try:
+            age = await read_heartbeat(client, now=time.time())
+        except Exception:  # noqa: BLE001 - store unreachable: report, never raise
+            return ServiceStatus.down, "heartbeat store unreachable"
+        finally:
+            await client.aclose()
+        if age is None:
+            return ServiceStatus.down, "no recent worker heartbeat"
+        if age > stale_after_s:
+            return ServiceStatus.down, f"stale: last heartbeat {int(age)}s ago"
+        return ServiceStatus.ok, f"last heartbeat {int(age)}s ago"
+
+    return probe
 
 
 async def _safe(probe: Probe) -> tuple[ServiceStatus, str | None]:
@@ -104,7 +126,7 @@ async def collect(inp: HealthInputs) -> list[ServiceReport]:
         "api": api,
         "postgres": inp.postgres,
         "redis": url_probe(inp.redis_url, 6379),
-        "worker": _worker,
+        "worker": worker_probe(inp.redis_url, inp.worker_stale_after_s),
         "mlflow": url_probe(inp.mlflow_uri, 5000),
         "prometheus": tcp_probe("prometheus", _port("prometheus")),
         "grafana": tcp_probe("grafana", _port("grafana")),

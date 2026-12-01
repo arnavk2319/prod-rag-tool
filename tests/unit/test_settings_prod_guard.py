@@ -43,6 +43,28 @@ def test_prod_placeholder_redis_password_raises() -> None:
         _prod(redis_url="redis://:change-me@redis:6379/0")
 
 
+@pytest.mark.parametrize(
+    "password",
+    [
+        "dev-only-svc-password",
+        "dev-only-owner-password",
+        "dev-only-postgres-password",
+        "Dev-Only-x",
+    ],
+)
+def test_prod_dev_only_prefix_password_raises(password: str) -> None:
+    with pytest.raises(ValidationError, match="database_url"):
+        _prod(database_url=f"postgresql+psycopg://rag:{password}@db:5432/rag")
+    with pytest.raises(ValidationError, match="redis_url"):
+        _prod(redis_url=f"redis://:{password}@redis:6379/0")
+
+
+@pytest.mark.parametrize("password", ["dev-only-svc-password", "dev-only-owner-password"])
+def test_local_dev_only_prefix_password_boots(password: str) -> None:
+    url = f"postgresql+psycopg://rag:{password}@db:5432/rag"
+    assert Settings(_env_file=None, app_env="local", database_url=url).app_env == "local"  # type: ignore[call-arg]
+
+
 @pytest.mark.parametrize("env", ["local", "ci"])
 def test_local_and_ci_defaults_pass(env: str) -> None:
     assert Settings(_env_file=None, app_env=env).app_env == env  # type: ignore[arg-type,call-arg]
