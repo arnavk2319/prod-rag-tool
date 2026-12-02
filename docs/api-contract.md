@@ -53,7 +53,8 @@ health; admin or auditor for the version list, the audit list and `audit:verify`
   cross-tenant chain in the `dbadmin` service (the API holds no owner credential, ADR-0010; 503 with `Retry-After` when it is down, 504 on no reply) and returns only
   `ok`, `checked` and `first_bad_seq`. CLI: `uv run rag-audit verify` (exit 0 intact, 1 broken, 2 unusable). It reads `DATABASE_ADMIN_URL` (an owner DSN) from the environment, not the `_FILE` secret variable, so it is meant for the operator host; inside the `dbadmin` container use `POST /audit:verify` instead.
 - `GET /system/health` returns one entry per service: api, postgres, redis, worker, mlflow,
-  prometheus, grafana, ollama. `ServiceStatus` gained `not_started` (additive): the host does not
+  prometheus, grafana, ollama, model_chain (additive: `ok` when the first enabled chat model is served,
+  `down` when its server is unreachable or lacks it; `/readyz` ignores it). `ServiceStatus` gained `not_started` (additive): the host does not
   resolve, so its compose profile is not up. Links use `PUBLIC_BASE_URL` plus the `*_PORT` env var.
   Details are fixed phrases (no exception text). The worker reports `ok` or `down` from its Redis heartbeat
   (stale or missing reads as `down`).

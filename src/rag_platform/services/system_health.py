@@ -30,7 +30,17 @@ class ServiceReport:
 
 
 Probe = Callable[[], Awaitable[tuple[ServiceStatus, str | None]]]
-SERVICES = ("api", "postgres", "redis", "worker", "mlflow", "prometheus", "grafana", "ollama")
+SERVICES = (
+    "api",
+    "postgres",
+    "redis",
+    "worker",
+    "mlflow",
+    "prometheus",
+    "grafana",
+    "ollama",
+    "model_chain",
+)
 _PORT_ENV = {
     "api": ("API_PORT", 8000),
     "mlflow": ("MLFLOW_PORT", 5000),
@@ -74,6 +84,66 @@ def tcp_probe(host: str, port: int, timeout_s: float = 1.0) -> Probe:
 def url_probe(url: str, default_port: int) -> Probe:
     parts = urlsplit(url)
     return tcp_probe(parts.hostname or "localhost", parts.port or default_port)
+
+
+_CHAIN_TTL_S = 15.0
+_chain_cache: tuple[float, tuple[ServiceStatus, str | None]] | None = None
+
+
+def _primary_model() -> tuple[str, str, float] | str:
+    """(base_url, model_id, connect timeout) of the first enabled Ollama model, else the detail."""
+    from rag_platform.llm.factory import build_llm_client
+    from rag_platform.settings import get_settings
+
+    chain = build_llm_client(provider_mode=get_settings().provider).chain
+    for m in chain.enabled_models():
+        if m.kind == "ollama":
+            return m.base_url, m.model_id, min(m.connect_timeout_s, 2.0)
+        return "primary model is not Ollama, not probed"  # e.g. the extractive model
+    return "no chat model configured, extractive answers only"
+
+
+def _has_model(tags: object, model_id: str) -> bool:
+    models = tags.get("models") if isinstance(tags, dict) else None
+    names: set[str] = set()
+    for m in models if isinstance(models, list) else []:
+        if isinstance(m, dict):
+            names.update(str(m[k]) for k in ("name", "model") if k in m)
+    want = {model_id, model_id if ":" in model_id else f"{model_id}:latest"}
+    return bool(names & want)
+
+
+async def model_chain_probe() -> tuple[ServiceStatus, str | None]:
+    """Is the configured primary chat model reachable and present? Cached 15 s, short timeout.
+
+    Only the admin health view calls this (never the request path, never `/readyz`): a chat
+    model outage is a degraded mode (extractive fallback), not a reason to leave rotation.
+    """
+    global _chain_cache  # noqa: PLW0603
+    now = time.monotonic()
+    if _chain_cache and now - _chain_cache[0] < _CHAIN_TTL_S:
+        return _chain_cache[1]
+    result = await _probe_primary()
+    _chain_cache = (now, result)
+    return result
+
+
+async def _probe_primary() -> tuple[ServiceStatus, str | None]:
+    from rag_platform.llm.provider import fetch_ollama_tags
+
+    primary = _primary_model()
+    if isinstance(primary, str):
+        return ServiceStatus.ok, primary
+    base_url, model_id, timeout_s = primary
+    reply = await fetch_ollama_tags(base_url, timeout_s)
+    if reply is None:
+        return ServiceStatus.down, "primary model server unreachable, fallback answers"
+    status, tags = reply
+    if status != 200:
+        return ServiceStatus.down, "primary model server unhealthy, fallback answers"
+    if not _has_model(tags, model_id):
+        return ServiceStatus.down, "primary model not available on the server, fallback answers"
+    return ServiceStatus.ok, "primary model reachable"
 
 
 @dataclass(frozen=True)
@@ -131,6 +201,7 @@ async def collect(inp: HealthInputs) -> list[ServiceReport]:
         "prometheus": tcp_probe("prometheus", _port("prometheus")),
         "grafana": tcp_probe("grafana", _port("grafana")),
         "ollama": url_probe(inp.ollama_url, 11434),
+        "model_chain": model_chain_probe,
         **(inp.probes or {}),
     }
     results = await asyncio.gather(*(_safe(probes[s]) for s in SERVICES))

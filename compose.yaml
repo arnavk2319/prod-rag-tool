@@ -15,7 +15,7 @@ x-app: &app
     DATABASE_URL: postgresql+psycopg://rag_svc:${RAG_SVC_PASSWORD:-dev-only-svc-password}@postgres:5432/ragapp
     REDIS_URL: redis://redis:6379/0
     MLFLOW_TRACKING_URI: http://mlflow:5000
-    MODELS_FILE: /app/config/models.yaml
+    LLM_MODELS_CONFIG: /app/config/models.yaml
     OLLAMA_BASE_URL: http://ollama:11434/v1
     JWT_SIGNING_KEY: ${JWT_SIGNING_KEY:-change-me-dev-only}
     PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:${API_PORT:-8000}}
@@ -181,8 +181,11 @@ services:
       start_period: 20s
     mem_limit: 5g
 
+  # opt-in: contacts the Ollama registry. Not started by `--profile llm up`; run it with
+  # `make llm-pull` or `docker compose --profile llm --profile llm-pull run --rm ollama-pull`
+  # (both profiles: it depends on the ollama service).
   ollama-pull:
-    profiles: [llm]
+    profiles: [llm-pull]
     image: ollama/ollama:0.40.19
     networks: [ragnet]
     restart: "no"
@@ -190,7 +193,7 @@ services:
       ollama: {condition: service_healthy}
     environment:
       OLLAMA_HOST: http://ollama:11434
-      MODELS_FILE: /app/config/models.yaml
+      LLM_MODELS_CONFIG: /app/config/models.yaml
     entrypoint: ["/bin/sh", "/app/scripts/ollama-pull.sh"]
     volumes:
       - ./config:/app/config:ro

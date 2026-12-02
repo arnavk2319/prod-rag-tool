@@ -4,7 +4,8 @@
 # there is no cheap line-wise check in sh); drop an entry from the file to stop pulling it.
 set -eu
 
-MODELS_FILE="${MODELS_FILE:-/app/config/models.yaml}"
+# LLM_MODELS_CONFIG is the name the app reads; MODELS_FILE is kept as an older alias
+MODELS_FILE="${MODELS_FILE:-${LLM_MODELS_CONFIG:-/app/config/models.yaml}}"
 export OLLAMA_HOST="${OLLAMA_HOST:-http://ollama:11434}"
 
 if [ ! -f "$MODELS_FILE" ]; then

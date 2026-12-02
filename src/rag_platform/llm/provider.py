@@ -115,6 +115,19 @@ class OpenAICompatProvider:
         return resp.status_code == 200
 
 
+async def fetch_ollama_tags(base_url: str, timeout_s: float) -> tuple[int, object] | None:
+    """GET /api/tags: (status, parsed JSON or None); None when the server is unreachable."""
+    try:
+        async with httpx.AsyncClient(base_url=base_url, timeout=timeout_s) as client:
+            resp = await client.get("/api/tags")
+    except httpx.HTTPError:
+        return None
+    try:
+        return resp.status_code, resp.json()
+    except ValueError:
+        return resp.status_code, None
+
+
 Scripted = str | Exception | Callable[[Sequence[Message]], str]
 
 

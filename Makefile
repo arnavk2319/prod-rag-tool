@@ -70,7 +70,7 @@ up-llm: llm-pull
 # starts Ollama and pulls every model_id in config/models.yaml (ollama-pull exits 0 when done)
 llm-pull:
 	PROVIDER=$${PROVIDER:-fake} docker compose --profile llm up -d --wait ollama
-	docker compose --profile llm run --rm ollama-pull
+	docker compose --profile llm --profile llm-pull run --rm ollama-pull
 	-uv run python -m rag_platform.llm.warmup
 
 down:
