@@ -187,11 +187,14 @@ async def test_queue_down_at_submit_then_client_retry_publishes_and_completes(ds
         raise ConnectionError("redis down")
 
     s.queue.publish = down  # type: ignore[method-assign]
-    with pytest.raises(ConnectionError):
+    with pytest.raises(UpstreamUnavailable) as ei:  # a 503 with Retry-After at the API
         await s.upload("a.txt", text_for("alpha"))
-    assert q(dsn, "SELECT status FROM ingest_jobs")[0][0] == "queued"  # the job row survived
+    assert ei.value.retry_after == 5 and isinstance(ei.value.__cause__, ConnectionError)
+    # never a queued job without a message: marked failed, so the same bytes re-run it
+    assert q(dsn, "SELECT status FROM ingest_jobs")[0][0] == "failed"
+    assert q(dsn, "SELECT count(*) FROM documents")[0][0] == 0
     s.queue.publish = real  # type: ignore[method-assign]
-    await s.upload("a.txt", text_for("alpha"))  # the client's retry republishes the queued job
+    await s.upload("a.txt", text_for("alpha"))  # the retry re-queues and publishes
     assert s.queue.pending_ids() == ["1-0"] or len(s.queue._msgs) == 1  # noqa: SLF001
     assert await s.worker.run_once() is True and await s.worker.run_once() is False
     assert q(dsn, "SELECT status FROM ingest_jobs")[0][0] == "done"

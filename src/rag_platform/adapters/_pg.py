@@ -58,6 +58,17 @@ class _Entry:
 _POOLS: dict[str, _Entry] = {}
 
 
+@dataclass(frozen=True)
+class _Bounds:
+    statement_ms: int  # server-side `statement_timeout` for the session (a slow query)
+    deadline_s: float  # client-side cap on one `tx` block (a stalled server never answers)
+
+
+# DSNs whose app-role connections are bounded: only the API registers one (`bounded=True`).
+# The worker and the owner/admin paths are long-running by design and stay unbounded.
+_BOUNDS: dict[str, _Bounds] = {}
+
+
 def normalize_dsn(dsn: str) -> str:
     return dsn.replace("postgresql+psycopg://", "postgresql://")
 
@@ -90,15 +101,25 @@ def make_reset(expected_user: str, verify: bool) -> Any:
     return reset
 
 
-async def open_pool(dsn: str, settings: DbPoolSettings | None = None) -> bool:
+def _startup_options(b: _Bounds) -> str:
+    # Startup options become the session default, so `RESET ALL` on release keeps them.
+    return f"-c statement_timeout={b.statement_ms}"
+
+
+async def open_pool(
+    dsn: str, settings: DbPoolSettings | None = None, *, bounded: bool = False
+) -> bool:
     """Open the app pool for `dsn` (idempotent). Returns False when pooling is disabled.
 
     Refuses a DSN whose login is not `db_pool_expected_user`, so an owner or superuser DSN can
     never be pooled. The error never echoes the DSN."""
     s = settings or get_db_pool_settings()
+    key = normalize_dsn(dsn)
+    bounds = _Bounds(s.db_statement_timeout_ms, s.db_request_deadline_s) if bounded else None
+    if bounds is not None:
+        _BOUNDS[key] = bounds
     if not s.db_pool_enabled:
         return False
-    key = normalize_dsn(dsn)
     if key in _POOLS:
         return True
     user = str(conninfo_to_dict(key).get("user") or "")
@@ -111,7 +132,11 @@ async def open_pool(dsn: str, settings: DbPoolSettings | None = None) -> bool:
         verify = get_settings().app_env != "prod"
     pool: AsyncConnectionPool[Conn] = AsyncConnectionPool(
         key,
-        kwargs={"row_factory": dict_row, "prepare_threshold": None},
+        kwargs={
+            "row_factory": dict_row,
+            "prepare_threshold": None,
+            **({"options": _startup_options(bounds)} if bounds else {}),
+        },
         min_size=s.db_pool_min_size,
         max_size=s.db_pool_max_size,
         timeout=s.db_pool_acquire_timeout_s,
@@ -131,6 +156,7 @@ async def open_pool(dsn: str, settings: DbPoolSettings | None = None) -> bool:
 async def close_pools() -> None:
     entries = list(_POOLS.values())
     _POOLS.clear()
+    _BOUNDS.clear()
     for e in entries:
         await e.pool.close()
 
@@ -264,13 +290,33 @@ async def tx(
     """
     if tenant_id is not None and not tenant_id.strip():
         raise ValidationFailed("tenant_id must not be empty")
-    entry = _POOLS.get(normalize_dsn(dsn)) if role else None
+    key = normalize_dsn(dsn)
+    bounds = _BOUNDS.get(key) if role else None
+    if bounds is None:
+        async with _tx(key, role, tenant_id, None) as conn:
+            yield conn
+        return
+    timer = asyncio.timeout(bounds.deadline_s)
+    try:
+        async with timer, _tx(key, role, tenant_id, bounds) as conn:
+            yield conn
+    except TimeoutError as exc:
+        if not timer.expired():
+            raise
+        DB_POOL_TIMEOUTS.labels(pool=POOL_LABEL).inc()
+        raise UpstreamUnavailable("database timed out", retry_after=5) from exc
+
+
+@asynccontextmanager
+async def _tx(
+    key: str, role: str | None, tenant_id: str | None, bounds: _Bounds | None
+) -> AsyncIterator[Conn]:
+    entry = _POOLS.get(key) if role else None
     if entry is not None:
         async with _pooled(entry, role, tenant_id) as conn:
             yield conn
         return
-    async with await psycopg.AsyncConnection.connect(
-        normalize_dsn(dsn), row_factory=dict_row
-    ) as conn:
+    extra: dict[str, Any] = {"options": _startup_options(bounds)} if bounds else {}
+    async with await psycopg.AsyncConnection.connect(key, row_factory=dict_row, **extra) as conn:
         await _enter(conn, role, tenant_id)
         yield conn

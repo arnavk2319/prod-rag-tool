@@ -224,7 +224,9 @@ async def rollback_index_version(version: str, ctx: Ctx, svc: VersionService) ->
     a stale console cannot roll back to a version it did not intend."""
     if await sql_version_reads.live_parent(ctx.conn) != version:
         raise Conflict("version is not the previous version of the live index")
+    await ctx.release()  # the privileged rollback may wait on dbadmin: hold no pooled connection
     target = await svc.rollback(actor=ctx.principal.user_id)
+    await ctx.reacquire()
     await _audit(ctx, "admin.index.rollback", target)
     return await _read_version(ctx, target)
 

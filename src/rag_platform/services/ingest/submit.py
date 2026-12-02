@@ -4,12 +4,15 @@ Same bytes for the same tenant map to the same job id, so a re-submit creates no
 document or chunk. A failed or rejected job, or a document that was deleted, may be re-run.
 """
 
+import asyncio
 import hashlib
 from dataclasses import dataclass
 from typing import Protocol
 
+import structlog
+
 from rag_platform.domain.documents import Document
-from rag_platform.domain.errors import Conflict, ValidationFailed
+from rag_platform.domain.errors import Conflict, UpstreamUnavailable, ValidationFailed
 from rag_platform.domain.policy import PolicyRepository
 from rag_platform.services.ingest.jobs import (
     IngestJob,
@@ -22,6 +25,9 @@ from rag_platform.services.ingest.jobs import (
 )
 from rag_platform.services.ingest.parsers import MAX_UPLOAD_BYTES
 from rag_platform.services.ingest.reasons import Reason
+
+# A hung broker must fail here (503, job marked failed), inside the API request deadline.
+PUBLISH_TIMEOUT_S = 5.0
 
 
 class _Store(Protocol):
@@ -37,6 +43,21 @@ class Submitted:
     job_id: str
     raw_sha256: str
     duplicate: bool  # True: an earlier submit of these bytes already owns the job
+
+
+async def _unpublished(jobs: JobStore, job: IngestJob, *, was_queued: bool) -> None:
+    """The job was queued by this request but never published: mark it failed so the client's
+    retry re-runs it (a failed job is re-queued by the same content hash) instead of leaving a
+    queued job that no worker will ever see. A job that was already queued before this request
+    is left alone. No document row exists yet: the worker creates it."""
+    if not was_queued:
+        return
+    try:
+        await jobs.set_status(
+            job.tenant_id, job.job_id, JobStatus.FAILED, error="queue_unavailable"
+        )
+    except Exception as exc:  # noqa: BLE001  (the caller's 503 must survive a second fault)
+        structlog.get_logger().warning("ingest_job_unmark_failed", error_type=type(exc).__name__)
 
 
 async def submit_upload(
@@ -89,5 +110,10 @@ async def submit_upload(
             await jobs.requeue(tenant_id, job.job_id)
         elif status != JobStatus.QUEUED:
             return Submitted(job.job_id, sha, duplicate=True)
-    await queue.publish(job)  # a duplicate message for a queued job is harmless: process() dedups
+    try:
+        # a duplicate message for a queued job is harmless: process() dedups
+        await asyncio.wait_for(queue.publish(job), PUBLISH_TIMEOUT_S)
+    except Exception as exc:  # noqa: BLE001  (any broker fault: connection, timeout, protocol)
+        await _unpublished(jobs, job, was_queued=created or rerun)
+        raise UpstreamUnavailable("ingest queue unavailable", retry_after=5) from exc
     return Submitted(job.job_id, sha, duplicate=not created and not rerun)

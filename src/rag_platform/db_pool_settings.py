@@ -34,6 +34,12 @@ class DbPoolSettings(BaseSettings):
     # The only login the app pool may connect as (never the owner or a superuser).
     db_pool_expected_user: str = Field(default="rag_svc", min_length=1, max_length=63)
 
+    # API only (the worker, ingest and migrations are unbounded). Server-side cap on one statement.
+    db_statement_timeout_ms: int = Field(default=10_000, ge=100, le=300_000)
+    # API only. Client-side cap on one transaction block; covers a stalled server that never
+    # answers (statement_timeout cannot fire then). Expiry is a 503 `dependency_unavailable`.
+    db_request_deadline_s: float = Field(default=15.0, ge=0.5, le=600.0)
+
     @model_validator(mode="after")
     def _sizes(self) -> "DbPoolSettings":
         if self.db_pool_min_size > self.db_pool_max_size:

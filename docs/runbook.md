@@ -87,6 +87,17 @@ Symptoms: `/readyz` is 503 with `"embedder": "fail"`; ingest jobs fail without w
 - Offline hash on purpose (air-gapped, no models): set `EMBEDDING_BACKEND=hash` explicitly, re-index with it, and accept
   lexical-only retrieval. It is a visible choice recorded in the policy, never a silent fallback.
 
+## Upload answers 503, or API calls answer 503/504 while Postgres is slow
+
+- `POST /v1/documents` answers `503 dependency_unavailable` with `Retry-After: 5`: Redis (the ingest queue) is down or
+  timing out. The job was marked `failed` (`queue_unavailable`), nothing is stuck in `queued`. Restore Redis, then clients
+  retry the same upload; it re-queues the same job once. Check `/readyz` and the Redis logs first.
+- Any route answers `503` with `Retry-After` after about `DB_REQUEST_DEADLINE_S` (default 15 s) or `DB_POOL_ACQUIRE_TIMEOUT_S`
+  (2 s): Postgres is stalled or the pool is exhausted (`rag_db_pool_timeouts_total`). `504` is a statement that ran past
+  `DB_STATEMENT_TIMEOUT_MS` (default 10 s). Look for a paused or overloaded database, locks and long queries. A client deadline answers 503 because the database did not respond at all (dependency unresponsive), while a
+  statement cancelled by Postgres answers 504 because the query itself ran too long. Raise the
+  limits only after finding the cause. The worker and migrations are not bounded.
+
 ## Worker heartbeat
 
 The ingest worker writes `rag:worker:heartbeat` (worker id and a unix timestamp) every
