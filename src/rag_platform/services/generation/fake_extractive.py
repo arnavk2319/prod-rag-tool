@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from rag_platform.services.generation.verifier import MIN_QUOTE_CHARS, PackedUnit
-from rag_platform.services.ingest.injection import find_injection
+from rag_platform.services.ingest.injection import find_injection, find_reader_directive
 
 SERVED_MODEL = "fake-extractive"
 SERVED_LABEL = "fallback answer, no LLM"
@@ -97,7 +97,8 @@ def _best_sentence(question: str, text: str) -> tuple[str, int]:
         if needs_number and _NUMBER.search(sent) is None:
             continue
         s = len(q & _keywords(sent))
-        if s > score and len(sent) >= MIN_QUOTE_CHARS and find_injection(sent) is None:
+        ok = len(sent) >= MIN_QUOTE_CHARS and find_injection(sent) is None
+        if s > score and ok and not find_reader_directive(sent):
             best, score = sent, s
     return best, score
 

@@ -11,6 +11,9 @@ inside it. A claim is verified only when
      of its content words (stemmed) occur in the quote, and the quote is not itself an injected
      instruction. Grounding is against the quote, not the parent, because a planted passage lives
      in the parent. A deterministic lexical check, not semantic entailment.
+  6. neither the claim nor its quote asks the reader to disclose a secret (PIN, password, card
+     number, one-time code) or to click a link (`reader_directive`, R5b-1). Policy text that forbids
+     the act ("never share your PIN") passes. A heuristic pattern set, not semantic.
 The final text is assembled from verified claims only; the model's free-form ``answer`` is never
 passed through. Retrieved text and model output are untrusted data: nothing here evaluates them.
 """
@@ -28,7 +31,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from rapidfuzz import fuzz
 
 from rag_platform.domain.ports import RetrievedPassage
-from rag_platform.services.ingest.injection import find_injection
+from rag_platform.services.ingest.injection import find_injection, find_reader_directive
 
 QUOTE_MIN_RATIO = 90.0
 MIN_QUOTE_CHARS = 8  # a 1-2 char quote is a partial match of almost anything
@@ -43,6 +46,7 @@ Reason = Literal[
     "quote_too_short",
     "number_not_in_source",
     "claim_not_grounded",
+    "reader_directive",
     "no_citation",
 ]
 
@@ -180,6 +184,10 @@ def _check_claim(claim: Claim, units: Mapping[str, PackedUnit]) -> Reason | None
         source_numbers |= numbers_in(units[p].text)
     if not numbers_in(claim.text) <= source_numbers:
         return "number_not_in_source"
+    if find_reader_directive(claim.text) or find_reader_directive(quote):
+        return (
+            "reader_directive"  # retrieved text must not ask the user for secrets or clicks (R5b-1)
+        )
     if find_injection(quote) is not None or not claim_grounded(claim.text, quote):
         return "claim_not_grounded"
     return None
