@@ -859,8 +859,10 @@ async def _rollback_lineage(repo: PolicyRepository, audit: FakeAuditLog) -> list
         clock.advance(60)
         await gate.mark_committed(d.policy_id)
     await gate.mark_rolled_back(ids[2])
+    await sync_pending(repo, mirror)  # the gate no longer mirrors inline (ADR-0014)
     champion_after_first = dict(mirror.aliases)
     await gate.mark_rolled_back(ids[1])
+    await sync_pending(repo, mirror)
     snap = await _snapshot(repo, ["v1", "v2", "v3"])
     return [snap, champion_after_first, dict(mirror.aliases)]
 

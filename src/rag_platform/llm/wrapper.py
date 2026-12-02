@@ -32,8 +32,16 @@ from rag_platform.llm.schemas import Claim, GenerationOutput
 log = structlog.get_logger("llm")
 
 Outcome = Literal[
-    "ok", "timeout", "schema_invalid", "verify_failed", "breaker_open", "unreachable", "error"
+    "ok",
+    "timeout",
+    "schema_invalid",
+    "verify_failed",
+    "breaker_open",
+    "unreachable",
+    "error",
+    "budget_exhausted",
 ]
+MIN_ATTEMPT_S = 1.0  # a model is not tried with less than this left of the request budget
 Verifier = Callable[[GenerationOutput], bool]
 
 
@@ -52,6 +60,10 @@ class LLMResult:
     output: GenerationOutput | None
     served_model: str | None  # None: chain exhausted, caller falls to fake-extractive
     attempts: list[Attempt] = field(default_factory=list)
+
+
+class BudgetExhausted(ProviderError):
+    """The request budget, not the model's own timeout, ended the call (not a model fault)."""
 
 
 _KNOWN_FIELDS = frozenset(GenerationOutput.model_fields) | frozenset(Claim.model_fields)
@@ -77,7 +89,9 @@ class LLMClient:
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         rng: random.Random | None = None,
+        total_budget_s: float = 0.0,
     ) -> None:
+        self._total_budget_s = max(0.0, total_budget_s)  # 0 = no total budget
         self._config = config
         self._provider = provider
         self._clock = clock
@@ -120,10 +134,17 @@ class LLMClient:
     ) -> LLMResult:
         """Walk enabled LLM models in order; return the first output that validates and verifies."""
         attempts: list[Attempt] = []
+        deadline = self._clock() + self._total_budget_s if self._total_budget_s else None
         for spec in self._config.enabled_models():
             if spec.kind != "ollama":
                 continue  # fake-extractive is handled by the caller after the chain ends
-            output, attempt = await self._try_model(spec, messages)
+            if deadline is not None and deadline - self._clock() < MIN_ATTEMPT_S:
+                # the request budget is spent: stop walking the chain, caller degrades
+                attempt = self._attempt(spec, self._clock(), "budget_exhausted")
+                attempts.append(attempt)
+                self._record(attempt)
+                break
+            output, attempt = await self._try_model(spec, messages, deadline)
             if output is not None and verify is not None and not verify(output):
                 attempt = replace(attempt, outcome="verify_failed")
                 output = None
@@ -131,20 +152,22 @@ class LLMClient:
             self._record(attempt)
             if output is not None:
                 return LLMResult(output=output, served_model=spec.name, attempts=attempts)
+            if attempt.outcome == "budget_exhausted":
+                break  # the budget ended this call; no further model gets a try
         return LLMResult(output=None, served_model=None, attempts=attempts)
 
     def _usd(self, spec: ModelSpec, tin: int, tout: int) -> float:
         return round(tin / 1000 * spec.usd_per_1k_in + tout / 1000 * spec.usd_per_1k_out, 6)
 
     async def _try_model(
-        self, spec: ModelSpec, messages: Sequence[Message]
+        self, spec: ModelSpec, messages: Sequence[Message], deadline: float | None = None
     ) -> tuple[GenerationOutput | None, Attempt]:
         started = self._clock()
         breaker = self._breakers[spec.name]
         if not breaker.allow():
             return None, self._attempt(spec, started, "breaker_open")
         try:
-            return await self._admitted(spec, messages, started)
+            return await self._admitted(spec, messages, started, deadline)
         finally:
             # A half-open probe that ended without a breaker outcome (4xx, cancellation)
             # must free its slot, or the breaker would stay stuck. No-op after record_*.
@@ -163,7 +186,11 @@ class LLMClient:
         )
 
     async def _admitted(
-        self, spec: ModelSpec, messages: Sequence[Message], started: float
+        self,
+        spec: ModelSpec,
+        messages: Sequence[Message],
+        started: float,
+        deadline: float | None = None,
     ) -> tuple[GenerationOutput | None, Attempt]:
         breaker = self._breakers[spec.name]
 
@@ -185,7 +212,10 @@ class LLMClient:
         convo = list(messages)
         for repair in (False, True):
             try:
-                reply = await self._call_with_retry(spec, convo)
+                reply = await self._call_with_retry(spec, convo, deadline)
+            except BudgetExhausted:
+                # not the model's fault: no breaker failure (the finally frees a probe slot)
+                return None, done("budget_exhausted", tin, tout)
             except ProviderTimeout:
                 breaker.record_failure()
                 return None, done("timeout", tin, tout)
@@ -216,13 +246,44 @@ class LLMClient:
                 ]
         return None, done("schema_invalid", tin, tout)  # pragma: no cover
 
-    async def _call_with_retry(self, spec: ModelSpec, messages: Sequence[Message]) -> ProviderReply:
-        try:
+    async def _chat(
+        self, spec: ModelSpec, messages: Sequence[Message], deadline: float | None
+    ) -> ProviderReply:
+        """One provider call whose timeout is capped by what is left of the request budget.
+
+        Cancelling the awaiting task closes the HTTP connection, which makes Ollama stop
+        generating for it; the hard cap below does exactly that when the budget runs out.
+        """
+        if deadline is None:
             return await self._provider.chat(spec, messages, self._schema)
+        remaining = deadline - self._clock()
+        if remaining <= 0:
+            raise BudgetExhausted("request budget exhausted")
+        capped = spec.model_copy(update={"timeout_s": min(spec.timeout_s, remaining)})
+        try:
+            return await asyncio.wait_for(
+                self._provider.chat(capped, messages, self._schema), timeout=remaining
+            )
+        except TimeoutError as exc:
+            raise BudgetExhausted("request budget exhausted") from exc
+        except ProviderTimeout as exc:
+            # the provider's own timer fired: it is the budget's cut only if the cap was the
+            # smaller limit and the deadline has (nearly) passed
+            if remaining < spec.timeout_s and self._clock() >= deadline - 0.5:
+                raise BudgetExhausted("request budget exhausted") from exc
+            raise
+
+    async def _call_with_retry(
+        self, spec: ModelSpec, messages: Sequence[Message], deadline: float | None = None
+    ) -> ProviderReply:
+        try:
+            return await self._chat(spec, messages, deadline)
         except (ProviderUnreachable, ProviderTransient):
             delay = self._config.retry_backoff_s * (0.5 + self._rng.random())
+            if deadline is not None:
+                delay = max(0.0, min(delay, deadline - self._clock()))
             await self._sleep(delay)
-            return await self._provider.chat(spec, messages, self._schema)
+            return await self._chat(spec, messages, deadline)
         except ProviderError:
             raise
 

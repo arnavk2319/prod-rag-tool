@@ -19,6 +19,9 @@ x-app: &app
     OLLAMA_BASE_URL: http://ollama:11434/v1
     JWT_SIGNING_KEY: ${JWT_SIGNING_KEY:-change-me-dev-only}
     PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:${API_PORT:-8000}}
+    # auto = fastembed when PROVIDER=real, hash when PROVIDER=fake; models come from the image (baked)
+    EMBEDDING_BACKEND: ${EMBEDDING_BACKEND:-auto}
+    FASTEMBED_CACHE_PATH: /opt/fastembed
     ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
   volumes:
     - ./config:/app/config:ro
@@ -45,7 +48,7 @@ services:
       timeout: 10s
       retries: 18
       start_period: 60s
-    mem_limit: 512m
+    mem_limit: 1g
 
   # ingest worker: consumes the Redis stream and stages index versions (commit is an admin action)
   worker:
@@ -64,7 +67,7 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
-    mem_limit: 512m
+    mem_limit: 1g
 
   # privileged DB work (ADR-0010): the only service holding the owner credential, and only as a file
   # secret (written by `make secrets`). Runs four allow-listed operations for signed requests.

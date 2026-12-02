@@ -4,6 +4,8 @@ The worker writes one key with a TTL, so a dead worker's key expires and reads a
 failure is logged and swallowed: the heartbeat must never stop the worker.
 """
 
+import asyncio
+import contextlib
 import json
 import time
 from collections.abc import Callable
@@ -62,6 +64,24 @@ class HeartbeatWriter:
             _log.warning("worker_heartbeat_failed", error_type=type(e).__name__)
             return False
         return True
+
+    async def run(self, stop: asyncio.Event) -> None:
+        """Beat every `interval_s` on the worker's own event loop until `stop` is set.
+
+        Runs as a task beside the job loop, so a long job keeps the worker reading as alive. It
+        shares the loop with the job: a blocked loop or a dead process stops the beats, and the
+        key expires. Trade-off: a job hung on an `await` (loop still turning) keeps beating.
+        """
+        while not stop.is_set():
+            await self.beat()
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(stop.wait(), timeout=self._interval)
+
+    async def aclose(self) -> None:
+        try:
+            await self._r.aclose()
+        except Exception as e:  # noqa: BLE001 - shutdown must finish
+            _log.warning("worker_heartbeat_close_failed", error_type=type(e).__name__)
 
 
 async def read_heartbeat(client: Any, *, now: float) -> float | None:

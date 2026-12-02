@@ -3,13 +3,16 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+import structlog
 from fastapi import FastAPI
 
 from rag_platform.adapters._pg import close_pools, open_pool
+from rag_platform.adapters.embedders import warm_up
 from rag_platform.api.errors import install_error_handlers
 from rag_platform.api.middleware import BodyLimitMiddleware, TraceMiddleware
 from rag_platform.api.routes import all_routers
 from rag_platform.auth.boot_guard import assert_safe_to_boot
+from rag_platform.domain.errors import EmbedderUnavailable
 from rag_platform.logging_setup import configure_logging
 from rag_platform.settings import get_settings
 
@@ -17,7 +20,13 @@ from rag_platform.settings import get_settings
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     """Open the app connection pool (ADR-0011) for the process; close it on shutdown."""
-    await open_pool(get_settings().database_url)
+    settings = get_settings()
+    await open_pool(settings.database_url)
+    try:
+        await warm_up(settings)  # real mode: load models from cache before /readyz can pass
+    except EmbedderUnavailable:
+        # fail closed: /readyz reports `embedder: fail`, chat answers retrieval_unavailable
+        structlog.get_logger(__name__).error("embedder_warmup_failed")
     try:
         yield
     finally:

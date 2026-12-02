@@ -22,13 +22,35 @@
 - **Mode:** the default is `PROVIDER=fake`: answers are deterministic extracts from retrieved text (fake-extractive),
   with a hash embedder. No real model is called and the demo says so. Real-model generation needs the `llm` profile
   and the models; it was not measured here and no real-model result is claimed.
-  Even with `PROVIDER=real`, retrieval uses the `hash-384-v1` embedder (lexical); see docs/ai-design.md and ADR-0015 for
-  `EMBEDDING_BACKEND=fastembed`.
+  `EMBEDDING_BACKEND=auto` (the default) embeds with `hash-384-v1` in fake mode and with fastembed (bge-small plus the
+  cross-encoder reranker) when `PROVIDER=real`; `hash` or `fastembed` forces one (ADR-0016). The models are baked into
+  the image (`FASTEMBED_CACHE_PATH=/opt/fastembed`, `HF_HUB_OFFLINE=1`; no volume, so a model bump needs an image rebuild and can never be shadowed by a stale cache); build with
+  `--build-arg BAKE_MODELS=0` for a fake-mode-only image (no download at build, `HF_HUB_OFFLINE=0`).
 - **Real models on a CPU-only host:** one observed CPU reference decoded at about 4.6 tokens/s
   (docs/e2e/round-4/bugs.md R4-11), so a 300-token answer takes roughly 65 s plus the first model load. `config/models.yaml`
   sets `timeout_s` 180 to 240 and `max_output_tokens` 300 per model to cover that; a GPU or Apple-silicon host is much
   faster. `make up-llm` pulls the models and then sends a warm-up request (`keep_alive` 30m, failure only logged) so the
   first user request does not pay the load. This warm-up and the new timeouts were not run against a live Ollama here.
+- **Per-request time budget (`REQUEST_TOTAL_BUDGET_S`, default 150, 0 = off):** the whole model chain for one request
+  shares this budget. Each attempt's `timeout_s` is capped by what is left, and no model is started with less than 1 s
+  left. When it runs out the answer degrades to the extractive fallback (`fake-extractive`, mode `fallback`, never cached),
+  or abstains if that is disabled; the trace records a `budget_exhausted` attempt and reason. The request therefore ends
+  within about the budget plus retrieval time (plus the 3 s health probe, which sits outside the cap), not the sum
+  of every `timeout_s`; retry backoff is capped by the budget. A cut made by the budget is not counted against the
+  model's circuit breaker. When the budget (or a client
+  disconnect that cancels the handler) cancels an in-flight call, the HTTP connection is closed, which should make
+  Ollama stop generating for it (not verified against a live Ollama). Not possible: a server that does not notice the closed connection keeps decoding, and the
+  API does not watch for client disconnects on a plain POST, so a request whose client left runs until it finishes or
+  the budget ends. Ollama serves one request at a time by default, so the budget is also what stops abandoned
+  requests queueing behind each other.
+
+  | Host class | Chain order | `timeout_s` per model | `REQUEST_TOTAL_BUDGET_S` |
+  | --- | --- | --- | --- |
+  | CPU-only laptop VM (about 8 GB, about 5 tokens/s) | one small model first (gemma or llama), qwen last or disabled; fake-extractive stays last | 120 to 150 | 150 to 240; one warm call took about 100 s, so the chain is effectively one attempt |
+  | GPU, Apple silicon or hosted | qwen, gemma, llama as in `config/models.yaml` | 30 to 60 | 60 to 90 |
+
+  Order and timeouts are set in `config/models.yaml` (`enabled`, `timeout_s`); these figures are guidance from the
+  round-4 live check and were not re-measured on a clean warm run.
 - Credentials: seeded users `<role>-<tenant>` (`viewer`, `analyst`, `admin`, `auditor`; tenants `bank-a`, `bank-b`) use
   the password in the `SEED_USER_PASSWORD` environment variable. `.env.example` leaves it unset; when unset outside prod the API and
   `scripts/demo.py` use the public dev-only placeholder `change-me-dev-only` (details and the prod rule: docs/auth.md). To set your own, export it
@@ -100,3 +122,21 @@ The API refuses request bodies over the base64 size of `MAX_UPLOAD_BYTES` plus 6
 With `APP_ENV=prod` the API, the ingest worker and the privileged worker's Redis connection refuse to boot when `DATABASE_URL` or `REDIS_URL` has no password.
 The password may be in the userinfo (percent-encoded is decoded) or a `password` query parameter; libpq `passfile` is not supported.
 The bundled `compose.yaml` Redis has no password and is for local use only. Setup and the fix are in `docs/runbook.md`. For a prod-mode compose stack see "Production compose" in `docs/runbook.md` and `compose.prod.example.yaml`.
+
+## Moving a deployment to the fastembed embedder (re-index, rollback)
+
+Flipping `PROVIDER=real` (or `EMBEDDING_BACKEND=fastembed`) changes the query embedder, so the index must match it. Until
+a matching version is live the chat API answers 503 `dependency_unavailable` with `details.flag=retrieval_unavailable`
+and `reason=embedder_mismatch` (it never searches across vector spaces).
+
+1. Start with the models available: the baked image, or a cache warmed with `warm_up_models()` (in
+   `rag_platform.adapters.embedders`, needs network once). `/readyz` reports `embedder: ok` after the start-up warm-up.
+2. Re-embed the corpus: declare a policy with `change_kind=embedder` (add `reranker` when it changes) and a reason, run a
+   full rebuild (copy-forward is not allowed for an embedder change). Ingest is idempotent per document version.
+3. The gate runs `verify()` (single embedding model, 384 dims), the data gate, then a linked eval run with no failed
+   metric; `commit` swaps the `champion` alias. The old version keeps serving until the commit.
+4. Measure: `uv run python -m evals.backend_compare --split gate` (hash vs fastembed on one split) and, when the cross-encoder
+   scale needs it, `uv run python -m evals.tune_rerank --backend fastembed --write` (tune split only). Set the tuned
+   value as `RERANK_MIN_SCORE` if it differs from the 0.0 default.
+5. Rollback: move the policy `committed -> rolled_back` (the alias returns to the previous version) and set
+   `EMBEDDING_BACKEND=hash`; no schema change.

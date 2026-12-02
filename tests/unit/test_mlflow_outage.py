@@ -201,6 +201,7 @@ async def test_mlflow_outage_real_mirror_class_trips_circuit_and_backs_off(
         raise ConnectionError("unreachable")
 
     monkeypatch.setattr(real, "_client", refuse)
+    monkeypatch.setattr(real, "reachable", None)  # plain backoff; the probe path has its own test
     gate, repo = _gate(FakeRegistryMirror())  # the job path never uses the mirror
     await _lifecycle(gate, 3)
     res = await sync_cycle(repo, real, 50)
@@ -221,3 +222,90 @@ async def test_mlflow_outage_real_mirror_class_trips_circuit_and_backs_off(
     monkeypatch.setattr("rag_platform.worker.resync.asyncio.wait_for", spy)
     await resync_loop(repo, real, stop, interval_s=1.0, budget_s=5)
     assert delays == [2.0, 4.0, 8.0]
+
+
+class ProbedMirror(CountingDown):
+    """Down until the virtual clock reaches `up_at`; records probes and cycle start times."""
+
+    def __init__(self, now: list[float], up_at: float) -> None:
+        super().__init__()
+        self.now, self.up_at = now, up_at
+        self.probes: list[float] = []
+        self.cycles: list[float] = []
+
+    async def reachable(self) -> bool:
+        self.probes.append(self.now[0])
+        return self.now[0] >= self.up_at
+
+    async def register_candidate(self, policy: Any) -> str | None:
+        self.down = self.now[0] < self.up_at
+        self.cycles.append(self.now[0])
+        return await super().register_candidate(policy)
+
+
+async def test_resync_probe_resets_backoff_so_catch_up_starts_within_one_interval(
+    monkeypatch: Any,
+) -> None:
+    now = [0.0]  # fake clock: only the loop's sleeps advance it
+    mirror = ProbedMirror(now, up_at=100.5)
+    gate, repo = _gate(mirror)
+    ids = await _lifecycle(gate, 2)
+    sleeps: list[float] = []
+    ticked = asyncio.Event()
+    real_wait_for = asyncio.wait_for
+
+    async def spy(aw: Any, **kw: Any) -> Any:
+        sleeps.append(kw["timeout"])
+        now[0] += kw["timeout"]
+        ticked.set()
+        await asyncio.sleep(0)
+        return await real_wait_for(aw, timeout=0.001)
+
+    monkeypatch.setattr("rag_platform.worker.resync.asyncio.wait_for", spy)
+    stop = asyncio.Event()
+    task = asyncio.create_task(resync_loop(repo, mirror, stop, interval_s=10.0, budget_s=5))
+    async with asyncio.timeout(5):
+        while await repo.list_unsynced(50):
+            ticked.clear()
+            await ticked.wait()
+    stop.set()
+    await task
+    assert max(sleeps) <= 10.0 and min(sleeps) > 0  # probed every base interval, no tight loop
+    outage_cycles = [t for t in mirror.cycles if t < mirror.up_at]
+    assert len(outage_cycles) < len(mirror.probes) + 2  # backed off: probes, not cycles
+    gaps = [b - a for a, b in zip(mirror.probes, mirror.probes[1:], strict=False)]
+    assert mirror.probes and all(g >= 10.0 for g in gaps)
+    first_up = mirror.cycles[-len(ids)]  # first cycle after recovery
+    assert 0 < first_up - mirror.up_at <= 10.0  # started within one base interval of recovery
+    assert len(outage_cycles) <= 4  # still backed off during the outage (not every interval)
+    assert sorted(mirror.versions.values()) == ["1", "2"]
+
+
+async def test_resync_probe_failure_or_error_keeps_backing_off() -> None:
+    from rag_platform.worker.resync import _probe
+
+    class Boom(FakeRegistryMirror):
+        async def reachable(self) -> bool:
+            raise ConnectionError("down")
+
+    assert await _probe(Boom()) is False
+    assert await _probe(FakeRegistryMirror()) is False  # no probe offered
+
+
+async def test_real_mirror_reachable_is_false_on_error_and_true_on_read(monkeypatch: Any) -> None:
+    from rag_platform.adapters.mlflow_mirror import MlflowRegistryMirror
+
+    real = MlflowRegistryMirror("http://mlflow.invalid:5000", timeout_s=0.5, attempts=1)
+
+    class Ok:
+        def search_registered_models(self, max_results: int) -> list[Any]:
+            return []
+
+    monkeypatch.setattr(real, "_client", lambda: Ok())
+    assert await real.reachable() is True
+
+    def refuse() -> Any:
+        raise ConnectionError("down")
+
+    monkeypatch.setattr(real, "_client", refuse)
+    assert await real.reachable() is False
