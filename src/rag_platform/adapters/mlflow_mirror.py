@@ -123,6 +123,21 @@ class MlflowRegistryMirror:
                 await asyncio.sleep(min(RETRY_BASE_S * 2**n, RETRY_MAX_S))
         raise AssertionError("unreachable")  # pragma: no cover
 
+    async def reachable(self) -> bool:
+        """Cheap liveness probe for the resync timer: one read, one attempt, no retry, in the
+        mirror pool. Does not take the write lock, so a hung write cannot hide recovery."""
+        try:
+            await asyncio.wait_for(
+                asyncio.get_running_loop().run_in_executor(
+                    _pool, lambda: self._client().search_registered_models(max_results=1)
+                ),
+                timeout=self._timeout,
+            )
+        except Exception as e:  # noqa: BLE001 - any failure means not reachable yet
+            log.info("mlflow probe failed: %s", type(e).__name__)
+            return False
+        return True
+
     async def register_candidate(self, policy: PipelinePolicy) -> str | None:
         def work() -> str:
             c = self._client()
