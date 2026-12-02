@@ -4,6 +4,7 @@ import asyncio
 from typing import Any
 
 import pytest
+from redis.exceptions import ResponseError
 
 from rag_platform.adapters.redis_privileged_rpc import (
     ALIVE_KEY,
@@ -196,3 +197,29 @@ async def test_ensure_available_refuses_without_heartbeat_or_key_or_redis() -> N
         await client.ensure_available()
     with pytest.raises(UpstreamUnavailable):
         await PrivilegedClient(FakeRedis(), "").ensure_available()  # type: ignore[arg-type]
+
+
+async def _noop(_req: Any) -> dict[str, Any]:
+    return {}
+
+
+async def test_consumer_recreates_group_after_a_redis_restart() -> None:
+    """R5b-5: the cached 'group exists' flag made the loop read a dropped group forever."""
+    r = FakeRedis()
+    srv = _server(r, {po.OP_VERIFY: _noop})
+    assert await srv.run_once(0) is False and r.group
+    r.restart()
+    with pytest.raises(ResponseError, match="NOGROUP"):
+        await srv.run_once(0)
+    assert await srv.run_once(0) is False and r.group  # recreated, reading again
+
+
+async def test_heartbeat_is_withheld_while_the_consumer_is_stuck() -> None:
+    r = FakeRedis()
+    srv = _server(r, {po.OP_VERIFY: _noop})
+    await srv.beat()
+    assert ALIVE_KEY in r.kv
+    r.kv.clear()
+    srv._failing = True
+    await srv.beat()
+    assert ALIVE_KEY not in r.kv

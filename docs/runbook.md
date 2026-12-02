@@ -95,3 +95,13 @@ The ingest worker writes `rag:worker:heartbeat` (worker id and a unix timestamp)
 blocked event loop stops the beats and the worker reads as `down` once the heartbeat is older than
 `WORKER_HEARTBEAT_STALE_S`. Trade-off: a job stuck on an `await` while the loop keeps turning keeps
 beating; watch ingest job age for that case. The heartbeat Redis client is closed on shutdown.
+
+## `dbadmin` after a Redis restart
+
+Symptom: uploads fail with `dependency_unavailable` after Redis restarted. Redis keeps no stream or
+consumer group across a restart without persistence; `dbadmin` recreates its group on the next
+read error (backoff 1 s up to 30 s), so it recovers on its own within about 30 s. While it is stuck
+it withholds its heartbeat, so `/readyz` and System health show `dbadmin` as not ok and the API
+answers 503 with `Retry-After` right away. If it still shows not ok after a minute, check its logs
+for `privileged_consume_failed` (the `error_type` field names the cause) and restart `dbadmin` only
+then.
