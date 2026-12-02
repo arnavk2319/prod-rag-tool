@@ -24,14 +24,15 @@ async def _main() -> None:
     await open_pool(s.database_url)  # worker's app-role connections only; owner work is via dbadmin
     queue = RedisJobQueue.from_url(s.redis_url, stream=ing.ingest_stream, group=ing.ingest_group)
     ingest = Ingest(s)
+    heartbeat = HeartbeatWriter.from_url(
+        s.redis_url, socket.gethostname(),
+        interval_s=s.worker_heartbeat_interval_s,
+        ttl_s=ttl_for(s.worker_heartbeat_stale_s),
+    )  # fmt: skip
     worker = IngestWorker(
         queue, ingest.pipeline, consumer=socket.gethostname(),
         claim_idle_ms=ing.ingest_claim_idle_ms,
-        heartbeat=HeartbeatWriter.from_url(
-            s.redis_url, socket.gethostname(),
-            interval_s=s.worker_heartbeat_interval_s,
-            ttl_s=ttl_for(s.worker_heartbeat_stale_s),
-        ),
+        heartbeat=heartbeat,
     )  # fmt: skip
     stop = asyncio.Event()
     resync = asyncio.create_task(
@@ -43,11 +44,14 @@ async def _main() -> None:
             budget_s=ing.mlflow_resync_budget_s,
         )  # fmt: skip
     )
+    beating = asyncio.create_task(heartbeat.run(stop))  # keeps beating while a long job runs
     try:
         await worker.run(stop)
     finally:
         stop.set()
         await resync
+        await beating
+        await heartbeat.aclose()
         shutdown_pool()
         await close_pools()
 
