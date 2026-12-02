@@ -9,11 +9,20 @@ import asyncio
 from typing import Protocol
 
 import structlog
+from redis.exceptions import ResponseError
 
 from rag_platform.services.ingest.jobs import JobQueue
 from rag_platform.services.ingest.pipeline import IngestPipeline
 
 _log = structlog.get_logger(__name__)
+
+
+def _redis_code(e: Exception) -> str | None:
+    """The leading error code of a Redis reply (NOGROUP, LOADING, ...); never the message text."""
+    if not isinstance(e, ResponseError):
+        return None
+    word = str(e).split(" ", 1)[0]
+    return word if word.isalpha() and word.isupper() and len(word) <= 16 else None
 
 
 class Beat(Protocol):
@@ -57,7 +66,8 @@ class IngestWorker:
                 backoff = 1.0
             except Exception as e:  # noqa: BLE001 - infra error: message stays pending, retry later
                 _log.warning(
-                    "ingest_worker_error", consumer=self._consumer, error_type=type(e).__name__
-                )
+                    "ingest_worker_error", consumer=self._consumer, error_type=type(e).__name__,
+                    error_code=_redis_code(e),
+                )  # fmt: skip
                 await asyncio.sleep(backoff)
                 backoff = min(backoff * 2, 30.0)
