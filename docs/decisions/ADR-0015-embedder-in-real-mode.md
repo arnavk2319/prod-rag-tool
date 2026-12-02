@@ -1,5 +1,5 @@
 # ADR-0015 Embedder in real provider mode
-Status: proposed
+Status: proposed; superseded in part by ADR-0016 (the real-mode default is now fastembed)
 ## Context
 `PROVIDER=real` switches only the answer models. The embedder is chosen by `EMBEDDING_BACKEND`, which defaults to
 `hash`, so a real-mode stack still embeds with `hash-384-v1@1` (a bag-of-words hashing embedder, no semantics).

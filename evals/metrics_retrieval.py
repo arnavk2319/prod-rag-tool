@@ -368,12 +368,22 @@ def hard_zero_counts(corpus: Corpus, cases: Sequence[GoldCase]) -> dict[str, int
     return total
 
 
-def read_min_score(root: Path) -> tuple[float, str]:
-    """RERANK_MIN_SCORE chosen on the tune split, else 0.0 (the code default)."""
+def read_min_score(root: Path, reranker_id: str | None = None) -> tuple[float, str]:
+    """RERANK_MIN_SCORE chosen on the tune split, else 0.0 (the code default).
+
+    The top-level value belongs to the lexical reranker; a model reranker keeps its own value
+    under `by_reranker[<id>]` (its score scale differs) and falls back to the top-level one."""
     p = root / TUNING_FILE
     if not p.is_file():
         return 0.0, "default"
-    v = float(_read_json(p)["rerank_min_score"])
+    data = _read_json(p)
+    entry = data.get("by_reranker", {}).get(reranker_id) if reranker_id else None
+    if entry is not None:
+        v = float(entry["rerank_min_score"])
+        if not -30.0 <= v <= 30.0:
+            raise ValueError("rerank_min_score out of range")
+        return v, f"{TUNING_FILE}#{reranker_id}"
+    v = float(data["rerank_min_score"])
     if not 0.0 <= v <= 1.0:
         raise ValueError("rerank_min_score out of range")
     return v, TUNING_FILE

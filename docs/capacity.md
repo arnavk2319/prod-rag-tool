@@ -32,6 +32,11 @@ is reached near 170k rows for the chunk relation alone, before parents, WAL and 
 Treat about 100k rows as the practical ceiling of the shipped config; raise `mem_limit` and
 `shared_buffers` first.
 
+## Embedding models (real mode)
+With `EMBEDDING_BACKEND` resolving to fastembed, the api and the worker each load bge-small and the MiniLM cross-encoder:
+roughly 0.5 GB resident per process, so `compose.yaml` raises their `mem_limit` from 512m to 1g. The weights (about 220 MB)
+are baked into the image; fake mode (hash) needs none of this.
+
 ## Requests per worker
 
 Compose runs one uvicorn worker (one event loop) for the api. The load smoke (20 concurrent

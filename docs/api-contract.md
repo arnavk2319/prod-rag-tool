@@ -170,7 +170,10 @@ request over Redis and waits up to `ADMIN_RPC_TIMEOUT_S` (default 20 s). No `dba
 Unauthenticated, unversioned, no tenant data. `200 {"status":"ready"}` when Postgres answers `SELECT 1` with the API's own DSN login
 (no `SET ROLE`); otherwise `503 {"status":"not_ready","checks":{"postgres","redis","dbadmin": "ok"|"fail"}}` with `Retry-After: 5`
 and nothing else (no hostnames, DSNs, versions or exception text; the error class goes to the log). Decision: only
-Postgres fails readiness. Redis down is a designed degraded mode (answer cache miss, in-process limits, ADR-0003) and
+Postgres fails readiness, plus, in real mode only (fastembed backend), an `embedder` entry in `checks` (`"ok"|"fail"`): when the
+models cannot load from the cache the probe answers 503 (fail closed, ADR-0016). Chat then answers 503 `dependency_unavailable`
+with `details.flag="retrieval_unavailable"` and `details.reason` `embedder_unavailable` or `embedder_mismatch` (additive, no
+version bump). Redis down is a designed degraded mode (answer cache miss, in-process limits, ADR-0003) and
 `dbadmin` is needed only by admin writes, which answer 503 themselves (ADR-0010), so pulling the API out of rotation
 for either would turn a partial outage into a full one. They are visible in `rag_readiness_checks_total{dependency,result}`.
 Bounds: each check times out at 0.8 s (all run concurrently), the result is shared for 2 s across concurrent and repeated

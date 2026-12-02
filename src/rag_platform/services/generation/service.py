@@ -25,6 +25,7 @@ from typing import Any, Literal, Protocol
 import structlog
 from rapidfuzz import fuzz
 
+from rag_platform.domain.errors import EmbedderMismatch
 from rag_platform.domain.policy import PolicyRepository
 from rag_platform.generation_settings import GenerationSettings, get_generation_settings
 from rag_platform.guardrail_settings import GuardrailSettings, get_guardrail_settings
@@ -271,6 +272,11 @@ class GenerationService:
             return None, None
         if p is None:
             return None, None
+        ref = getattr(self._retriever, "embedder_ref", None)
+        if ref is not None and (p.embedder_id, p.embedder_version) != ref:
+            # never search a different vector space: refuse (the result is discarded)
+            log.error("embedder_mismatch", index_version=index_version)
+            raise EmbedderMismatch
         return p.policy_hash, f"{p.embedder_id}@{p.embedder_version}"
 
     def _done(self, resp: GenerationResponse) -> GenerationResponse:
@@ -458,7 +464,11 @@ class GenerationService:
         )
         ctx.stages["retrieve"] = _ms(t)
         ctx.res = res
-        policy = await self._policy(res.index_version)
+        try:
+            policy = await self._policy(res.index_version)
+        except EmbedderMismatch:
+            ctx.res = None  # wrong-space ids and scores must not reach the error trace row
+            raise
         if res.weak:
             return self._done(
                 GenerationResponse(

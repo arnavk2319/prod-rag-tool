@@ -26,7 +26,8 @@ class ReadinessResult:
 
     @property
     def ready(self) -> bool:
-        return self.checks["postgres"] == "ok"
+        # `embedder` is present only when the real models are configured: fail closed without them
+        return self.checks["postgres"] == "ok" and self.checks.get("embedder", "ok") == "ok"
 
 
 class Readiness:
