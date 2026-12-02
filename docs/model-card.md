@@ -42,7 +42,9 @@ and was parked; running Ollama on the host GPU has not been tried.
 
 CPU requirement: the local models need CPU headroom for roughly 4.6 tokens/s decode (one observed reference on a loaded
 10-cpu Docker VM). Expect tens of seconds per cited answer on a CPU-only host (300 output tokens is about 65 s plus the
-first load); `timeout_s` in `config/models.yaml` is sized for that. If the host is slower, the chain falls back to
+first load); `timeout_s` in `config/models.yaml` is sized for that. A per-request total budget
+(`REQUEST_TOTAL_BUDGET_S`, default 150 s, see running.md) caps the whole chain: each attempt's timeout is limited to
+the time left, and when it is spent the chain stops. If the host is slower, the chain falls back to
 fake-extractive. Not verified on a live host in this change.
 
 | Model | Quality | Latency | Cost | Verify and abstention rates |

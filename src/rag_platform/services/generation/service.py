@@ -120,7 +120,8 @@ class GenerationResponse:
     citations: list[Citation]
     versions: Versions
     attempts: list[Attempt] = field(default_factory=list)
-    reason: str | None = None  # weak_evidence | model_abstained | chain_exhausted | guard reason
+    # reason: weak_evidence | model_abstained | chain_exhausted | budget_exhausted | guard reason
+    reason: str | None = None
     banner: str | None = None
     evidence: list[EvidencePassage] = field(default_factory=list)
     cacheable: bool = True  # evidence-only and degraded results are never cached
@@ -540,10 +541,12 @@ class GenerationService:
             served, payload, mode = fake_extractive.SERVED_MODEL, fa.payload, "fallback"
             attempts.append(Attempt(model=served, outcome="ok"))
         versions = self._versions(served, res, policy)
+        over_budget = any(a.outcome == "budget_exhausted" for a in attempts)
         if payload is None:
             return GenerationResponse(
                 "abstained", "none", ABSTAIN_TEXT, [], self._versions(None, res, policy),
-                attempts, reason="chain_exhausted", cacheable=False,
+                attempts, reason="budget_exhausted" if over_budget else "chain_exhausted",
+                cacheable=False,
             )  # fmt: skip
         # a fallback after a failed model chain is degraded and never cached; with no model
         # configured at all the extractive answer is deterministic and cached like any other
@@ -557,5 +560,6 @@ class GenerationService:
         filtered = filter_output(vr.text, settings=self._guard)
         return GenerationResponse(
             "answered", mode, filtered.text, build_citations(vr.claims, units, res.sources),
-            versions, attempts, cacheable=cacheable, filtered=filtered.counts,
+            versions, attempts, reason="budget_exhausted" if over_budget else None,
+            cacheable=cacheable, filtered=filtered.counts,
         )  # fmt: skip

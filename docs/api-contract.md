@@ -55,8 +55,8 @@ health; admin or auditor for the version list, the audit list and `audit:verify`
 - `GET /system/health` returns one entry per service: api, postgres, redis, worker, mlflow,
   prometheus, grafana, ollama. `ServiceStatus` gained `not_started` (additive): the host does not
   resolve, so its compose profile is not up. Links use `PUBLIC_BASE_URL` plus the `*_PORT` env var.
-  Details are fixed phrases (no exception text). The worker has no heartbeat yet and reports
-  `not_started`.
+  Details are fixed phrases (no exception text). The worker reports `ok` or `down` from its Redis heartbeat
+  (stale or missing reads as `down`).
 
 Audit rows written here carry ids, counts and flag values only (`services/audit_detail.py` refuses
 content-bearing keys). Stage and quarantine (ROUTES-B) are real; the contract

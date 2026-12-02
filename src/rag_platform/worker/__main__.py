@@ -32,14 +32,15 @@ async def _main() -> None:
     except EmbedderUnavailable:  # fail closed: each ingest job fails before writing any chunk
         structlog.get_logger(__name__).error("embedder_warmup_failed")
     ingest = Ingest(s)
+    heartbeat = HeartbeatWriter.from_url(
+        s.redis_url, socket.gethostname(),
+        interval_s=s.worker_heartbeat_interval_s,
+        ttl_s=ttl_for(s.worker_heartbeat_stale_s),
+    )  # fmt: skip
     worker = IngestWorker(
         queue, ingest.pipeline, consumer=socket.gethostname(),
         claim_idle_ms=ing.ingest_claim_idle_ms,
-        heartbeat=HeartbeatWriter.from_url(
-            s.redis_url, socket.gethostname(),
-            interval_s=s.worker_heartbeat_interval_s,
-            ttl_s=ttl_for(s.worker_heartbeat_stale_s),
-        ),
+        heartbeat=heartbeat,
     )  # fmt: skip
     stop = asyncio.Event()
     resync = asyncio.create_task(
@@ -51,11 +52,14 @@ async def _main() -> None:
             budget_s=ing.mlflow_resync_budget_s,
         )  # fmt: skip
     )
+    beating = asyncio.create_task(heartbeat.run(stop))  # keeps beating while a long job runs
     try:
         await worker.run(stop)
     finally:
         stop.set()
         await resync
+        await beating
+        await heartbeat.aclose()
         shutdown_pool()
         await close_pools()
 
