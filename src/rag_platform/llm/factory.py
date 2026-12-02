@@ -27,4 +27,4 @@ def build_llm_client(
     config = select_chain(config, provider_mode)
     if provider is None:
         provider = MockProvider() if s.llm_mock else OpenAICompatProvider()
-    return LLMClient(config, provider)
+    return LLMClient(config, provider, total_budget_s=s.request_total_budget_s)

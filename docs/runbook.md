@@ -11,6 +11,11 @@ is not private), then set `REDIS_URL=rediss://:<password>@host:6380/0`. Same for
 Never paste the URL into tickets or logs; the error message deliberately omits it.
 See also `docs/running.md`.
 
+## Real-model answers are slow or degraded
+
+On a CPU-only host the model chain shares a per-request budget (`REQUEST_TOTAL_BUDGET_S`); when it runs out the
+answer falls back to the extractive degraded mode. See the per-request budget notes in [`running.md`](running.md).
+
 ## MLflow is down or slow
 
 Ingest, commit and rollback never wait for MLflow (ADR-0014). They write the policy row with
