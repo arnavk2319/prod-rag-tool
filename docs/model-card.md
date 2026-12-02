@@ -42,7 +42,9 @@ and was parked; running Ollama on the host GPU has not been tried.
 
 CPU requirement: the local models need CPU headroom for roughly 4.6 tokens/s decode (one observed reference on a loaded
 10-cpu Docker VM). Expect tens of seconds per cited answer on a CPU-only host (300 output tokens is about 65 s plus the
-first load); `timeout_s` in `config/models.yaml` is sized for that. If the host is slower, the chain falls back to
+first load); `timeout_s` in `config/models.yaml` is sized for that. A per-request total budget
+(`REQUEST_TOTAL_BUDGET_S`, default 150 s, see running.md) caps the whole chain: each attempt's timeout is limited to
+the time left, and when it is spent the chain stops. If the host is slower, the chain falls back to
 fake-extractive. Not verified on a live host in this change.
 
 | Model | Quality | Latency | Cost | Verify and abstention rates |
@@ -86,7 +88,7 @@ Every row below has a named test in the linked documents.
 - Secret redaction in model output misses whitespace-split and character-spaced secrets (L-1, L-2 in the threat
   model). Injection detection at ingest is a finite pattern list.
 - `abstain_recall` 1.0 against a 0.95 threshold, on 15 out-of-scope cases (Wilson 95% lower bound about 0.80); a lexical mechanism result, real-model run pending (T-048: generic words are not evidence and quantity questions need a sentence with a number; [evals/README.md](../evals/README.md)).
-- Embedder: the default stack, including `PROVIDER=real`, retrieves with `hash-384-v1`, so retrieval is lexical and real-mode answer numbers do not reflect semantic retrieval. Measured limit: misses on `num-01`, `sta-01` and `inj-07` (3 of 10 gold chunks, docs/e2e/round-4/06-real-model-quality.md). `EMBEDDING_BACKEND=fastembed` is the supported semantic option and needs a re-index and a rerank retune (ADR-0015).
+- Embedder: `EMBEDDING_BACKEND=auto` resolves to `fastembed` (bge-small-en-v1.5 with the ms-marco MiniLM cross-encoder) when `PROVIDER=real` and to `hash-384-v1` when `PROVIDER=fake`, so fake-mode tests and evals are lexical and deterministic and only real mode retrieves semantically (ADR-0016). Round 4 measured 3 of 10 gold chunks missed (`num-01`, `sta-01`, `inj-07`) with the hash embedder under `PROVIDER=real`; the fastembed re-measurement is recorded in docs/ai-design.md once run with the models cached. Moving an existing deployment needs the re-index steps in docs/running.md; the offline hash opt-out is `EMBEDDING_BACKEND=hash`.
 - In fake-extractive mode with the hash embedder, an off-topic question that shares a specific (non-generic) word with an
   indexed passage can still receive a weakly related extract instead of an abstain. No system prompt or other-tenant
   text appeared in observed cases; the answer is still an unrelated extract, not a refusal.

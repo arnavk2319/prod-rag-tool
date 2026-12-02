@@ -120,6 +120,12 @@ class RetrievalService:
         self._clock = clock
         self._cfg = config or RetrievalConfig()
 
+    @property
+    def embedder_ref(self) -> tuple[str, str] | None:
+        """(model id, version) of the query embedder, None when it does not declare a version."""
+        v = getattr(self._embedder, "embedder_version", None)
+        return (self._embedder.model_id, str(v)) if v is not None else None
+
     async def retrieve(
         self,
         query: str,

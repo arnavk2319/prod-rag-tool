@@ -63,6 +63,32 @@ class UpstreamTimeout(AppError):
     code = "dependency_unavailable"
 
 
+class RetrievalUnavailable(UpstreamUnavailable):
+    """Retrieval cannot run safely (flag `retrieval_unavailable`); never a quiet quality drop."""
+
+    def __init__(self, reason: str, *, retry_after: int | None = None) -> None:
+        super().__init__(
+            "retrieval_unavailable",
+            retry_after=retry_after,
+            details={"flag": "retrieval_unavailable", "reason": reason},
+        )
+        self.reason = reason
+
+
+class EmbedderUnavailable(RetrievalUnavailable):
+    """The embedding or rerank model cannot load (missing cache while offline, bad install)."""
+
+    def __init__(self) -> None:
+        super().__init__("embedder_unavailable", retry_after=30)
+
+
+class EmbedderMismatch(RetrievalUnavailable):
+    """The query embedder differs from the active index version's embedder (other vector space)."""
+
+    def __init__(self) -> None:
+        super().__init__("embedder_mismatch")
+
+
 class Internal(AppError):
     status_code = 500
     code = "internal_error"

@@ -25,8 +25,22 @@ COPY src ./src
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev
 
+# Model bake (ADR-0016): fastembed weights (~220 MB) into /opt/fastembed. BAKE_MODELS=0 skips the
+# download for a fake-mode-only image (CI): the layer is then empty and HF_HUB_OFFLINE stays 0.
+FROM python:3.12.8-slim-bookworm AS models
+ARG BAKE_MODELS=1
+ENV FASTEMBED_CACHE_PATH=/opt/fastembed
+COPY --from=build /app/.venv /app/.venv
+COPY --from=build /app/src /app/src
+RUN mkdir -p /opt/fastembed \
+    && if [ "$BAKE_MODELS" = "1" ]; then \
+        /app/.venv/bin/python -c "from rag_platform.adapters.embedders import warm_up_models; warm_up_models()"; \
+    fi
+
 FROM python:3.12.8-slim-bookworm AS runtime
-ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+ARG BAKE_MODELS=1
+ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
+    FASTEMBED_CACHE_PATH=/opt/fastembed HF_HUB_OFFLINE=${BAKE_MODELS}
 RUN groupadd --system --gid 10001 app \
     && useradd --system --uid 10001 --gid app --home-dir /app --shell /usr/sbin/nologin app
 WORKDIR /app
@@ -34,6 +48,7 @@ WORKDIR /app
 RUN mkdir -p /mlflow/artifacts && chown -R app:app /mlflow
 COPY --from=build --chown=app:app /app/.venv /app/.venv
 COPY --from=build --chown=app:app /app/src /app/src
+COPY --from=models --chown=app:app /opt/fastembed /opt/fastembed
 COPY --from=web --chown=app:app /repo/web/dist /app/web/dist
 COPY --chown=app:app migrations ./migrations
 COPY --chown=app:app alembic.ini ./
