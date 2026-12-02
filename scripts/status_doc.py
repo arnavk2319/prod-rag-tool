@@ -196,10 +196,10 @@ def block_built(root: Path) -> str:
         f"| Chunking strategy | single-level `{ch.get('CHUNKER_VERSION')}`: {ch.get('MIN_TOKENS')}-{ch.get('MAX_TOKENS')} tokens (target {ch.get('TARGET_TOKENS')}), overlap ratio {ch.get('OVERLAP_RATIO')} |"
     )
     L.append(
-        f"| Embedding model | `{em.get('FASTEMBED_EMBED_MODEL')}`, {em.get('HASH_DIM')} dims; backend default `{st.get('embedding_backend')}` (`hash` = deterministic test embedder) |"
+        f"| Embedding model | `{em.get('FASTEMBED_EMBED_MODEL')}`, {em.get('HASH_DIM')} dims; `EMBEDDING_BACKEND` default `{st.get('embedding_backend')}`: fastembed when `PROVIDER=real`, hash (deterministic test embedder) when `PROVIDER=fake` |"
     )
     L.append(
-        f"| Reranker | `{em.get('FASTEMBED_RERANK_MODEL')}` adapter exists; not yet wired into any retrieval path |"
+        f"| Reranker | `{em.get('FASTEMBED_RERANK_MODEL')}` cross-encoder, wired into retrieval and chosen by the same backend resolution as the embedder (lexical reranker with `hash`) |"
     )
     L.append(f"| Provider default | `{st.get('provider')}` (no real model is called by default) |")
     if models.is_file():

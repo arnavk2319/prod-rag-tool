@@ -17,6 +17,7 @@ from rag_platform.adapters.embedders import (
     build_embedder,
 )
 from rag_platform.adapters.fakes import FakeEmbedder, FakeReranker
+from rag_platform.domain.errors import EmbedderUnavailable
 from rag_platform.domain.ports import ScoredChunk
 from rag_platform.settings import Settings
 from tests.contract import ports_contract as c
@@ -183,7 +184,7 @@ async def test_fastembed_missing_model_is_clean_error(
         raise ValueError("Could not load model")
 
     monkeypatch.setattr(fastembed, "TextEmbedding", missing)
-    with pytest.raises(ValueError, match="Could not load"):
+    with pytest.raises(EmbedderUnavailable):  # fail closed, typed (no raw loader error)
         await FastembedEmbedder().embed(["x"])
 
 

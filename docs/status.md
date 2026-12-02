@@ -106,8 +106,8 @@ Generated from code and config, so it cannot drift from the repository.
 | Item | Value |
 | --- | --- |
 | Chunking strategy | single-level `None`: None-None tokens (target None), overlap ratio 0.12 |
-| Embedding model | `BAAI/bge-small-en-v1.5`, 384 dims; backend default `hash` (`hash` = deterministic test embedder) |
-| Reranker | `Xenova/ms-marco-MiniLM-L-6-v2` adapter exists; not yet wired into any retrieval path |
+| Embedding model | `BAAI/bge-small-en-v1.5`, 384 dims; `EMBEDDING_BACKEND` default `auto`: fastembed when `PROVIDER=real`, hash (deterministic test embedder) when `PROVIDER=fake` |
+| Reranker | `Xenova/ms-marco-MiniLM-L-6-v2` cross-encoder, wired into retrieval and chosen by the same backend resolution as the embedder (lexical reranker with `hash`) |
 | Provider default | `fake` (no real model is called by default) |
 | LLM fallback chain | `config/models.yaml` entries: `qwen`, `gemma`, `llama`, `fake-extractive` |
 | Pipeline policy gate | code present |
@@ -128,7 +128,7 @@ Generated from code and config, so it cannot drift from the repository.
 | `models_file` | `config/models.yaml` |
 | `ollama_base_url` | `http://ollama:11434/v1` |
 | `user_daily_token_cap` | `200000` |
-| `embedding_backend` | `hash` |
+| `embedding_backend` | `auto` |
 | `cache_ttl_s` | `300` |
 | `rate_limit_user_rpm` | `30` |
 | `rate_limit_tenant_rpm` | `300` |
@@ -183,6 +183,7 @@ Registered architecture decision records (ADRs) in `docs/decisions/`:
 | `ADR-0013-chat-message-pii.md` | ADR-0013 PII in stored chat messages |
 | `ADR-0014-mlflow-off-job-path.md` | ADR-0014 Keep MLflow off the ingest job path |
 | `ADR-0015-embedder-in-real-mode.md` | ADR-0015 Embedder in real provider mode |
+| `ADR-0016-fastembed-real-mode-default.md` | ADR-0016 fastembed as the real-mode embedder default |
 <!-- generated:adrs end -->
 
 ## 4. Decisions
