@@ -137,3 +137,59 @@ async def test_worker_heartbeat_garbage_value_reads_as_missing() -> None:
     store = FakeStore()
     store.data[HEARTBEAT_KEY] = "not json"
     assert await read_heartbeat(store, now=5.0) is None
+
+
+async def test_beat_task_keeps_worker_ok_during_slow_job() -> None:
+    store, clock = FakeStore(), Clock()
+    w = _writer(store, clock, interval=0.01)
+    stop = asyncio.Event()
+    task = asyncio.create_task(w.run(stop))
+    await asyncio.sleep(0.05)  # job "running": loop turns, task beats
+    clock.t += 100.0  # fake clock far past the stale threshold
+    await asyncio.sleep(0.05)
+    stop.set()
+    await task
+    age = await read_heartbeat(store, now=clock.t)
+    assert age is not None and age < 1.0
+
+
+async def test_dead_worker_goes_down_after_stale() -> None:
+    store, clock = FakeStore(), Clock()
+    w = _writer(store, clock, interval=0.01)
+    stop = asyncio.Event()
+    task = asyncio.create_task(w.run(stop))
+    await asyncio.sleep(0.05)
+    task.cancel()  # process died / loop blocked: no more beats
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    clock.t += 31.0
+    age = await read_heartbeat(store, now=clock.t)
+    assert age is not None and age > 30
+
+
+async def test_shutdown_closes_client() -> None:
+    closed: list[bool] = []
+
+    class Store(FakeStore):
+        async def aclose(self) -> None:
+            closed.append(True)
+
+    w = _writer(Store(), Clock())
+    await w.aclose()
+    assert closed == [True]
+
+
+async def test_store_failure_never_stops_run_or_close() -> None:
+    class Bad(FakeStore):
+        async def aclose(self) -> None:
+            raise ConnectionError("x")
+
+    store, clock = Bad(fail=True), Clock()
+    w = _writer(store, clock, interval=0.01)
+    stop = asyncio.Event()
+    task = asyncio.create_task(w.run(stop))
+    await asyncio.sleep(0.05)
+    assert not task.done()
+    stop.set()
+    await task
+    await w.aclose()

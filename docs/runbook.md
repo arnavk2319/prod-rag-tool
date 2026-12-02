@@ -17,7 +17,9 @@ Ingest, commit and rollback never wait for MLflow (ADR-0014). They write the pol
 `mlflow_synced=false`; the worker's resync timer is the only caller of the registry. During an
 outage jobs still reach `succeeded` and the unsynced count in the admin versions view grows. The
 MLflow `candidate` and `champion` aliases can lag a commit by up to one `MLFLOW_RESYNC_INTERVAL_S`
-(60 s by default), and by up to 8 times that while MLflow is failing (the timer backs off).
+(60 s by default), and by up to 8 times that while MLflow is failing (the timer backs off). While backing off the
+worker probes MLflow once per interval; when the probe passes it resets the delay and syncs at
+once, so catch-up starts within one interval of MLflow returning.
 Each cycle stops at the first failed call and at `MLFLOW_RESYNC_BUDGET_S` (30 s by default).
 When MLflow is back the next cycle registers every pending version in commit order. Check:
 `docker compose stop mlflow`, upload documents (jobs succeed), `docker compose start mlflow`,
@@ -65,3 +67,12 @@ Run one pytest process per database at a time. The chat retention and backfill j
 tested as a non-superuser owner (`-k chat_jobs_real_role`); that test fails if
 `FORCE ROW LEVEL SECURITY` is turned on for the chat tables, because the jobs rely on the owner
 being exempt from RLS.
+
+## Worker heartbeat
+
+The ingest worker writes `rag:worker:heartbeat` (worker id and a unix timestamp) every
+`WORKER_HEARTBEAT_INTERVAL_S`, from a task on its own event loop, so a job that runs longer than
+`WORKER_HEARTBEAT_STALE_S` still reads as `ok` in the system health view. A dead process or a
+blocked event loop stops the beats and the worker reads as `down` once the heartbeat is older than
+`WORKER_HEARTBEAT_STALE_S`. Trade-off: a job stuck on an `await` while the loop keeps turning keeps
+beating; watch ingest job age for that case. The heartbeat Redis client is closed on shutdown.
