@@ -95,7 +95,7 @@ def env(dsn: str) -> Iterator[Env]:  # noqa: F811
     svc = GenerationService(
         retrieval,
         LLMClient(chain(True), e.provider, sleep=_nosleep),
-        policies=Policies(),  # type: ignore[arg-type]
+        policies=Policies(EMB.model_id, EMB.embedder_version),  # type: ignore[arg-type]
         settings=GenerationSettings(),
         guard_settings=GuardrailSettings(),
         traces=SqlTraceWriter(dsn),

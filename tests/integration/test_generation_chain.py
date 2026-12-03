@@ -60,11 +60,19 @@ class FixedRetriever:
 
 
 class Policies:
+    """Active-policy stub. Pass the retrieval query embedder's id/version when the retriever
+    embeds for real (the generation service refuses a policy built with a different embedder)."""
+
+    def __init__(self, embedder_id: str = "bge-small", embedder_version: str = "1.5") -> None:
+        self._id, self._version = embedder_id, embedder_version
+
     async def get_for_version(self, index_version):  # type: ignore[no-untyped-def]
+        me = self
+
         class P:
             policy_hash = "h" * 64
-            embedder_id = "bge-small"
-            embedder_version = "1.5"
+            embedder_id = me._id
+            embedder_version = me._version
 
         return P()
 

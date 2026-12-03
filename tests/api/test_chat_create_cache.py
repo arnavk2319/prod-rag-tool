@@ -2,7 +2,7 @@
 
 import psycopg
 import pytest
-from retrieval_helpers import OverlapReranker, service
+from retrieval_helpers import EMB, OverlapReranker, service
 from test_generation_chain import Policies
 
 from rag_platform.adapters.sql_traces import SqlTraceWriter
@@ -92,7 +92,7 @@ def test_model_free_deployment_caches_extractive_answer(env: Env) -> None:
     svc = GenerationService(
         retrieval,
         LLMClient(only_fake, MockProvider(), sleep=_ns),
-        policies=Policies(),  # type: ignore[arg-type]
+        policies=Policies(EMB.model_id, EMB.embedder_version),  # type: ignore[arg-type]
         settings=GenerationSettings(),
         guard_settings=GuardrailSettings(),
         traces=SqlTraceWriter(env.dsn),
