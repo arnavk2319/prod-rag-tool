@@ -10,6 +10,7 @@ from typing import Any, cast
 import structlog
 from pydantic import ValidationError
 from redis.asyncio import Redis
+from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import ResponseError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
@@ -47,7 +48,11 @@ class RedisJobQueue:
 
     async def publish(self, job: IngestJob) -> str:
         await self._ensure_group()
-        return str(await self._r.xadd(self._stream, {_FIELD: job.model_dump_json()}))
+        try:
+            return str(await self._r.xadd(self._stream, {_FIELD: job.model_dump_json()}))
+        except (RedisConnectionError, OSError):
+            self._ready = False  # Redis may come back empty (no persistence): re-check the group
+            raise
 
     def _parse(self, message_id: str, fields: dict[str, Any]) -> QueuedJob | None:
         try:
@@ -59,7 +64,24 @@ class RedisJobQueue:
     async def claim(
         self, consumer: str, *, block_ms: int = 0, min_idle_ms: int = 60_000
     ) -> QueuedJob | None:
+        """Next job. A Redis restart without persistence loses the stream and its group: on
+        NOGROUP the group is recreated (MKSTREAM, idempotent) and the read retried once; a lost
+        connection forgets the cached group so the next call re-checks it."""
         await self._ensure_group()
+        try:
+            return await self._claim(consumer, block_ms, min_idle_ms)
+        except ResponseError as e:
+            if "NOGROUP" not in str(e):
+                raise
+            _log.warning("ingest_group_recreated", error_type=type(e).__name__)
+            self._ready = False
+            await self._ensure_group()
+            return await self._claim(consumer, block_ms, min_idle_ms)
+        except (RedisConnectionError, OSError):
+            self._ready = False
+            raise
+
+    async def _claim(self, consumer: str, block_ms: int, min_idle_ms: int) -> QueuedJob | None:
         while True:
             _next, claimed, *_ = await self._r.xautoclaim(
                 self._stream, self._group, consumer, min_idle_time=min_idle_ms, start_id="0-0",
