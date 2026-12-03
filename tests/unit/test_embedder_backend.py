@@ -136,6 +136,24 @@ async def test_query_embedder_must_match_active_policy() -> None:
     assert (await _svc(None)._policy("iv-1"))[0] == "h"  # no declared version: nothing to compare  # noqa: SLF001
 
 
+async def test_policy_written_before_fastembed_default_still_matches_hash_embedder() -> None:
+    """Upgrade safety: hash policies recorded ("hash-384-v1", "1") by the pre-fastembed pipeline
+    equal the hash embedder's declared identity, so an existing hash index keeps serving chat."""
+
+    class Legacy(_Policy):
+        embedder_id = "hash-384-v1"
+        embedder_version = "1"
+
+    class LegacyRepo(_Repo):
+        async def get_for_version(self, v: str) -> _Policy:
+            return Legacy()
+
+    h = emb.HashEmbedder()
+    g = _svc((h.model_id, h.embedder_version))
+    g._policies = LegacyRepo()  # type: ignore[assignment]  # noqa: SLF001
+    assert (await g._policy("iv-1"))[0] == "h"  # noqa: SLF001
+
+
 async def test_ingest_fails_closed_before_any_write() -> None:
     class Dead:
         model_id = "m"

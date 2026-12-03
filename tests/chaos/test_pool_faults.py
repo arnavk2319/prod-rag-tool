@@ -15,7 +15,7 @@ import psycopg
 import pytest
 from fastapi import FastAPI
 from pool_helpers import PROBE, TENANTS, discards, open_app_pool, sample, settle  # noqa: F401
-from retrieval_helpers import OverlapReranker, service  # type: ignore[import-not-found]
+from retrieval_helpers import EMB, OverlapReranker, service  # type: ignore[import-not-found]
 from test_generation_chain import GOOD, Policies, chain  # type: ignore[import-not-found]
 
 from rag_platform.adapters import _pg
@@ -190,7 +190,7 @@ async def test_chat_route_holds_no_connection_during_generation_or_the_cache_hit
     svc = GenerationService(
         retrieval,
         LLMClient(chain(True), provider, sleep=_nosleep),
-        policies=Policies(),  # type: ignore[arg-type]
+        policies=Policies(EMB.model_id, EMB.embedder_version),  # type: ignore[arg-type]
         settings=GenerationSettings(),
         guard_settings=GuardrailSettings(),
         traces=SqlTraceWriter(dsn),
