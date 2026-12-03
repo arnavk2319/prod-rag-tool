@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 import structlog
 
-from rag_platform.services.ingest.injection import find_injection
+from rag_platform.services.ingest.injection import find_injection, find_reader_directive
 from rag_platform.services.ingest.parsers import MAX_UPLOAD_BYTES, parse
 from rag_platform.services.ingest.reasons import MAX_TEXT_CHARS, IngestError, Outcome, Reason
 from rag_platform.services.ingest.redaction import count_tokens, redact
@@ -78,7 +78,8 @@ def assess(
         return _fail(Reason.NO_TEXT_LAYER, doc_hash)
     if len(doc.text) + len(doc.hidden_text) >= MAX_TEXT_CHARS:
         return _fail(Reason.RESOURCE_LIMIT, doc_hash)
-    if find_injection(doc.text + "\n" + doc.hidden_text) is not None:
+    full = doc.text + "\n" + doc.hidden_text
+    if find_injection(full) is not None or find_reader_directive(full):
         return _fail(Reason.PROMPT_INJECTION_SUSPECTED, doc_hash)
     red = redact(doc.text)
     tokens = count_tokens(red.text)

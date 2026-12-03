@@ -65,6 +65,7 @@ from rag_platform.services.generation.verifier import (
     collapse_ws,
     verify,
 )
+from rag_platform.services.ingest.injection import READER_DIRECTIVE_VERSION as RD_VERSION
 from rag_platform.services.registry import PointerCache
 from rag_platform.services.retrieval.service import RetrievalResult, Source
 from rag_platform.trace_settings import TraceSettings, get_trace_settings
@@ -223,8 +224,9 @@ class GenerationService:
         )
 
     def cache_versions(self) -> tuple[str, str]:
-        """(prompt version, chain version): parts of the answer-cache key."""
-        return self._template.reported_version, self._client.chain.version
+        """(prompt version, chain version): parts of the answer-cache key. The reader-directive
+        rule set is part of the chain version, so a rule change never serves an older answer."""
+        return self._template.reported_version, f"{self._client.chain.version}+rd{RD_VERSION}"
 
     async def trace_cache_hit(
         self,
