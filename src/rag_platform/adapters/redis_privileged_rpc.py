@@ -141,8 +141,16 @@ class PrivilegedServer:
         self._handler_timeout = handler_timeout_s
         self._clock = clock
         self._ready = False
+        self._failing = False
+
+    @property
+    def failing(self) -> bool:
+        """True while the consume loop cannot read the stream (surfaced as no heartbeat)."""
+        return self._failing
 
     async def beat(self) -> None:
+        if self._failing:  # stuck: let the key expire so readiness and callers see it at once
+            return
         await self._r.set(ALIVE_KEY, "1", ex=ALIVE_TTL_S)
 
     async def _ensure_group(self) -> None:
@@ -157,9 +165,15 @@ class PrivilegedServer:
 
     async def run_once(self, block_ms: int = 2000) -> bool:
         await self._ensure_group()
-        got: Any = await self._r.xreadgroup(
-            GROUP, self._consumer, {STREAM: ">"}, count=1, block=block_ms
-        )
+        try:
+            got: Any = await self._r.xreadgroup(
+                GROUP, self._consumer, {STREAM: ">"}, count=1, block=block_ms
+            )
+        except (RedisError, OSError):
+            # A Redis restart drops the stream and group; the cached flag would keep us reading
+            # a group that no longer exists (NOGROUP) forever. Recreate it on the next pass.
+            self._ready = False
+            raise
         if not got:
             return False
         for _stream, messages in got:
@@ -212,7 +226,11 @@ class PrivilegedServer:
                 try:
                     await self.run_once()
                     backoff = 1.0
-                except (RedisError, OSError):
+                    self._failing = False
+                except (RedisError, OSError) as e:
+                    self._ready = False
+                    self._failing = True
+                    log.warning("privileged_consume_failed", error_type=type(e).__name__)
                     await asyncio.sleep(backoff)
                     backoff = min(backoff * 2, 30.0)
         finally:

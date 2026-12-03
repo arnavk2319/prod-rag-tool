@@ -16,6 +16,15 @@ class FakeRedis:
         self.acked: list[str] = []
         self.group = False
         self.down = False
+        self.blpop_wait_s = 0.02  # how long a blocking pop waits before giving up
+
+    def restart(self) -> None:
+        """A Redis restart without persistence: every key, the stream and the group are gone."""
+        self.kv.clear()
+        self.lists.clear()
+        self.stream.clear()
+        self.pending.clear()
+        self.group = False
 
     def _check(self) -> None:
         if self.down:
@@ -44,12 +53,14 @@ class FakeRedis:
         timeout: float = 0,  # noqa: ASYNC109
     ) -> tuple[str, str] | None:
         self._check()
-        for _ in range(20):  # a short poll stands in for the blocking wait
+        deadline = asyncio.get_running_loop().time() + self.blpop_wait_s
+        while True:  # a short poll stands in for the blocking wait
             for k in keys:
                 if self.lists.get(k):
                     return k, self.lists[k].pop(0)
+            if asyncio.get_running_loop().time() >= deadline:
+                return None
             await asyncio.sleep(0.001)
-        return None
 
     async def rpush(self, key: str, value: str) -> int:
         self._check()
@@ -66,7 +77,10 @@ class FakeRedis:
 
     async def xreadgroup(self, *_: Any, **__: Any) -> list[Any]:
         self._check()
+        if not self.group:
+            raise ResponseError("NOGROUP No such key or consumer group")
         if not self.pending:
+            await asyncio.sleep(0.001)  # a blocking read yields to the loop
             return []
         i = self.pending.pop(0)
         mid, fields = self.stream[i]

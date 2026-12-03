@@ -5,6 +5,7 @@ Commit, audit verify and staging depend on dbadmin, so its failure must surface 
 """
 
 import asyncio
+from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -96,3 +97,83 @@ async def test_commit_during_dbadmin_outage_leaves_the_alias_untouched() -> None
         await store.measure("iv-1", ["a"], dim=384, sample=10)
     assert swapped == []
     await asyncio.sleep(0)
+
+
+async def test_redis_restart_mid_queue_dbadmin_recovers_without_restart(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """R5b-5: after a Redis restart (stream, group, heartbeat gone) the same dbadmin process
+    recreates its group, logs error types only, and completes a job; it never needs a restart."""
+    from rag_platform.adapters import redis_privileged_rpc as rpc
+    from rag_platform.domain import privileged_ops as po
+
+    monkeypatch.setattr(rpc, "BEAT_EVERY_S", 0.01)
+    r = FakeRedis()
+
+    async def verify(_req: Any) -> dict[str, Any]:
+        return {"ok": True}
+
+    srv = rpc.PrivilegedServer(r, KEY, {po.OP_VERIFY: verify})  # type: ignore[arg-type]
+    stop = asyncio.Event()
+    task = asyncio.create_task(srv.run(stop))
+    try:
+        await asyncio.sleep(0.05)
+        assert r.group and ALIVE_KEY in r.kv
+        r.restart()  # Redis restarted: dbadmin keeps running
+        await asyncio.sleep(0.05)
+        assert srv.failing
+        r.kv.pop(ALIVE_KEY, None)  # a beat may have landed before the failure was seen
+        await asyncio.sleep(0.05)
+        assert ALIVE_KEY not in r.kv  # stuck: no beats, so health reads dbadmin as not ok
+        await _until(lambda: not srv.failing)  # one bounded backoff step, no fixed sleep
+        await _until(lambda: ALIVE_KEY in r.kv)
+        assert r.group
+        r.blpop_wait_s = 5
+        client = PrivilegedClient(r, KEY, timeout_s=2)  # type: ignore[arg-type]
+        assert await client.call(po.OP_VERIFY) == {"ok": True}
+    finally:
+        stop.set()
+        task.cancel()
+
+
+async def _until(cond: Callable[[], bool], timeout_s: float = 5.0) -> None:
+    deadline = asyncio.get_running_loop().time() + timeout_s
+    while not cond():
+        assert asyncio.get_running_loop().time() < deadline, "condition not reached in time"
+        await asyncio.sleep(0.01)
+
+
+async def test_job_enqueued_while_stuck_is_served_once_the_group_is_recreated(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A caller XADDs after the restart but before the group exists: the group is recreated at
+    id 0, so that job is still delivered and answered exactly once."""
+    from rag_platform.adapters import redis_privileged_rpc as rpc
+    from rag_platform.domain import privileged_ops as po
+
+    monkeypatch.setattr(rpc, "BEAT_EVERY_S", 0.01)
+    r = FakeRedis()
+    r.blpop_wait_s = 5
+    served: list[str] = []
+
+    async def verify(req: Any) -> dict[str, Any]:
+        served.append(req.job_id)
+        return {"ok": True}
+
+    srv = rpc.PrivilegedServer(r, KEY, {po.OP_VERIFY: verify})  # type: ignore[arg-type]
+    stop = asyncio.Event()
+    task = asyncio.create_task(srv.run(stop))
+    try:
+        await _until(lambda: r.group)
+        r.restart()
+        await _until(lambda: srv.failing)
+        r.kv[ALIVE_KEY] = "1"  # the caller saw a heartbeat just before it expired
+        client = PrivilegedClient(r, KEY, timeout_s=5)  # type: ignore[arg-type]
+        call = asyncio.create_task(client.call(po.OP_VERIFY))
+        await _until(lambda: len(r.stream) == 1)
+        assert srv.failing and not r.group  # enqueued while stuck, before the group exists
+        assert await call == {"ok": True}
+        assert len(served) == 1 and r.group
+    finally:
+        stop.set()
+        task.cancel()
