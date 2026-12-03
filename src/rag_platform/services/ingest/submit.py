@@ -26,6 +26,7 @@ from rag_platform.services.ingest.reasons import Reason
 
 class _Store(Protocol):
     async def put(self, tenant_id: str, data: bytes, mime: str) -> str: ...
+    async def get(self, tenant_id: str, sha256: str) -> bytes | None: ...
 
 
 class _Docs(Protocol):
@@ -58,7 +59,18 @@ async def submit_upload(
         raise ValidationFailed(Reason.FILE_TOO_LARGE.value)
     if not may_revive:  # deleting needs admin, so bringing a retired document back does too
         prior = await docs.get_by_hash(tenant_id, hashlib.sha256(data).hexdigest())
-        if prior is not None and prior.status == "retired":
+        prior_job = job_id_for(tenant_id, prior.doc_hash) if prior is not None else None
+        # Retired by a failed ingest (not by a delete): the job failed AND the raw bytes are still
+        # stored. An admin delete always drops the raw object in the same transaction, so a
+        # deleted document (even one whose job later failed, or failed before the delete) has no
+        # raw bytes and needs an admin. No new column or job state needed.
+        failed = (
+            prior is not None
+            and prior_job is not None
+            and await jobs.status(tenant_id, prior_job) in (JobStatus.FAILED, JobStatus.REJECTED)
+            and await store.get(tenant_id, prior.doc_hash) is not None
+        )
+        if prior is not None and prior.status == "retired" and not failed:
             raise Conflict("this document was deleted; an admin must re-upload it")
     sha = await store.put(tenant_id, data, mime)
     job = IngestJob(

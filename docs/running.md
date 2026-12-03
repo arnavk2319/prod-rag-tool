@@ -140,3 +140,27 @@ and `reason=embedder_mismatch` (it never searches across vector spaces).
    value as `RERANK_MIN_SCORE` if it differs from the 0.0 default.
 5. Rollback: move the policy `committed -> rolled_back` (the alias returns to the previous version) and set
    `EMBEDDING_BACKEND=hash`; no schema change.
+
+## Models, pulls and the model-chain health entry
+
+- **Models file:** the app reads `LLM_MODELS_CONFIG` (path to a `models.yaml`-shaped file; empty means
+  `config/models.yaml`). The compose file sets it for `api` and `worker`. An earlier `MODELS_FILE` name was not read
+  by the app, so setting it did nothing; it is no longer set. Only `scripts/ollama-pull.sh` still accepts
+  `MODELS_FILE` as an alias of `LLM_MODELS_CONFIG`.
+- **Pulling models is opt-in.** The `ollama-pull` service is in its own profile, `llm-pull`, so
+  `docker compose --profile llm up` starts only the Ollama server and never contacts the Ollama registry. Pull with
+  `make llm-pull` (or `make up-llm`, which pulls and then warms up), or
+  `docker compose --profile llm --profile llm-pull run --rm ollama-pull`. With the models already in the
+  `ollama-models` volume or on a host Ollama, skip the pull.
+- **Model-chain state:** `GET /v1/admin/system/health` has a `model_chain` entry: `ok` when the first enabled chat
+  model is served and listed by its Ollama server, `down` when the server is unreachable, unhealthy, or lacks that
+  model (fixed phrase in `detail`, answers come from the fallback). With no Ollama model configured (fake mode) it is
+  `ok`, "extractive answers only". The probe has a short timeout, is cached for 15 seconds and runs only for this
+  admin view.
+- **`/readyz` ignores the model chain by design.** A chat model outage is a degraded mode (the next model, then the
+  extractive answer); it must not take the API out of rotation, so `/readyz` stays 200 and only the System health
+  entry shows `down`.
+- **Failed ingest:** a job that fails or is rejected after its document row was created retires that row, so no
+  `active` document without chunks remains. A re-upload of the same bytes by its uploader reactivates and re-runs it
+  (an admin delete still needs an admin to restore).
+- **Upload limit:** `MAX_UPLOAD_BYTES` defaults to 20 MiB (`data/README.md` now agrees).

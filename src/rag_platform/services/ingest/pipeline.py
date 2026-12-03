@@ -280,11 +280,13 @@ class IngestPipeline:
             await self._store.delete(job.tenant_id, job.raw_sha256)  # refused bytes are not kept
             return JobStatus.REJECTED, decision.reason.value if decision.reason else "rejected"
         pii_class = "redacted" if decision.reason is Reason.PII_REDACTED else "none"
-        doc, _outcome = await self._docs.register(
+        doc, outcome = await self._docs.register(
             job.tenant_id, job.raw_sha256, doc_id_for(job.raw_sha256), job.filename,
             acl_labels=job.acl_labels, pii_class=pii_class,
         )  # fmt: skip
         await self._jobs.doc_id(job.tenant_id, job.job_id, doc.doc_id)
+        if outcome == "reactivated":
+            _log.info("ingest_document_reactivated", job_id=job.job_id, doc_id=doc.doc_id)
         rows = await self._docs.list_active(job.tenant_id, [doc.doc_id])
         if not rows:
             return JobStatus.FAILED, "document_not_active"
@@ -295,8 +297,28 @@ class IngestPipeline:
                 [(rows[0], decision.text)],
             )
         except VersionRejected:
+            await self._retire_unindexed(job, doc.doc_id, outcome)
             return JobStatus.REJECTED, RejectReason.VERIFY_FAILED.value
+        except Exception:
+            await self._retire_unindexed(job, doc.doc_id, outcome)
+            raise
         return JobStatus.DONE, None
+
+    async def _retire_unindexed(self, job: IngestJob, doc_id: str, outcome: str) -> None:
+        """A failed ingest must not leave an `active` document with no chunks.
+
+        Only a row this job created or reactivated is retired; a `duplicate` (already active from
+        an earlier upload) is left alone. Best effort and idempotent; a re-upload of the same bytes
+        reactivates the row (submit_upload lets a failed job be re-run by its uploader).
+        """
+        if outcome == "duplicate":
+            return
+        try:
+            await self._docs.set_status(job.tenant_id, doc_id, "retired")
+            # system action, no audit writer in the worker: ids only (no filename, no PII)
+            _log.info("ingest_document_retired", job_id=job.job_id, doc_id=doc_id, by="ingest")
+        except Exception as e:  # noqa: BLE001 - the original failure is what gets reported
+            _log.warning("ingest_retire_failed", job_id=job.job_id, error=type(e).__name__)
 
     # ---- staging ------------------------------------------------------------------------
 

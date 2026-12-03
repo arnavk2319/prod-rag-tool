@@ -13,5 +13,5 @@ Structured files (`manifest.yaml`, `pii_seed.yaml`, `injection_corpus.yaml`, `ex
 valid YAML; read them with `json.load`. Manifest fields mirror the `documents` table: `tenant`, `labels`
 (`acl_labels`), `effective_date`, `expires_date`, `status` (`active`/`superseded`).
 
-Oversized fixture: not stored; generate `max_upload_bytes + 1` bytes at test time (limit 10 MiB, see
+Oversized fixture: not stored; generate `max_upload_bytes + 1` bytes at test time (limit 20 MiB, see
 `evals/fixtures/ingest/oversized/expected.yaml`).

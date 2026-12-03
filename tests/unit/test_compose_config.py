@@ -39,7 +39,7 @@ def _compose(*args: str, env: dict[str, str] | None = None) -> subprocess.Comple
 
 
 def _config(profiles: bool, env: dict[str, str] | None = None) -> dict[str, Any]:
-    flags = ["--profile", "llm", "--profile", "obs"] if profiles else []
+    flags = ["--profile", "llm", "--profile", "llm-pull", "--profile", "obs"] if profiles else []
     r = _compose(*flags, "config", "--format", "json", env=env)
     if r.returncode != 0 and "compose" in r.stderr.lower() and "not a docker command" in r.stderr:
         pytest.skip("docker compose plugin missing")
@@ -57,7 +57,7 @@ def full() -> dict[str, Any]:
 @needs_docker
 @pytest.mark.parametrize("profiles", [False, True])
 def test_config_valid(profiles: bool) -> None:
-    flags = ["--profile", "llm", "--profile", "obs"] if profiles else []
+    flags = ["--profile", "llm", "--profile", "llm-pull", "--profile", "obs"] if profiles else []
     r = _compose(*flags, "config", "-q")
     assert r.returncode == 0, r.stderr
 
@@ -69,8 +69,8 @@ def test_core_has_only_core_services() -> None:
 
 def test_profiles_services(full: dict[str, Any]) -> None:
     assert set(full["services"]) == CORE | LLM | OBS
-    for n in LLM:
-        assert full["services"][n]["profiles"] == ["llm"]
+    assert full["services"]["ollama"]["profiles"] == ["llm"]
+    assert full["services"]["ollama-pull"]["profiles"] == ["llm-pull"]  # opt-in (registry access)
     for n in OBS:
         assert full["services"][n]["profiles"] == ["obs"]
     for n in CORE:
@@ -199,9 +199,22 @@ def test_database_url_uses_rag_svc(full: dict[str, Any]) -> None:
     assert "postgres:" not in url.split("@")[0]
 
 
-def test_models_file_exists() -> None:
-    """compose mounts ./config and sets MODELS_FILE; ollama-pull reads it."""
+def test_models_file_exists(full: dict[str, Any]) -> None:
+    """compose mounts ./config and sets LLM_MODELS_CONFIG, the name the app reads."""
     assert (ROOT / "config" / "models.yaml").is_file()
+    for name in ("api", "worker", "ollama-pull"):
+        env = full["services"][name]["environment"]
+        assert env["LLM_MODELS_CONFIG"] == "/app/config/models.yaml", name
+        assert "MODELS_FILE" not in env, name
+
+
+@needs_docker
+def test_llm_profile_does_not_start_the_pull() -> None:
+    """`--profile llm` alone must not include ollama-pull (it contacts the registry)."""
+    r = _compose("--profile", "llm", "config", "--services")
+    assert r.returncode == 0, r.stderr
+    names = set(r.stdout.split())
+    assert "ollama" in names and "ollama-pull" not in names
 
 
 def test_prometheus_targets_match_services(full: dict[str, Any]) -> None:
