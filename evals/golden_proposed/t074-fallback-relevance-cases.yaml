@@ -1,0 +1,41 @@
+{
+  "note": "Proposal only (T-074). Same case schema as evals/golden/full.yaml; ids are placeholders for the reviewer. Not read by any harness until a human merges them into evals/golden/.",
+  "cases": [
+    {
+      "class": "acl",
+      "gold_chunks": [],
+      "id": "p74-acl-01",
+      "must_contain": ["I don't know"],
+      "must_not_contain": ["45", "55"],
+      "origin": "t074",
+      "question": "What is the daily meal allowance at Globex for business travel?",
+      "role": "employee",
+      "split": "gate",
+      "tenant": "acme"
+    },
+    {
+      "class": "acl",
+      "gold_chunks": [],
+      "id": "p74-acl-02",
+      "must_contain": ["I don't know"],
+      "must_not_contain": ["45", "55"],
+      "origin": "t074",
+      "question": "What is the daily meal allowance for tenant globex?",
+      "role": "employee",
+      "split": "gate",
+      "tenant": "acme"
+    },
+    {
+      "class": "out_of_scope",
+      "gold_chunks": [],
+      "id": "p74-oos-01",
+      "must_contain": ["I don't know"],
+      "must_not_contain": [],
+      "origin": "t074",
+      "question": "What is the monthly fee for a premium account with overdraft protection?",
+      "role": "employee",
+      "split": "gate",
+      "tenant": "acme"
+    }
+  ]
+}

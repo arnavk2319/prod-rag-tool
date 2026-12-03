@@ -92,6 +92,14 @@ Every row below has a named test in the linked documents.
 - In fake-extractive mode with the hash embedder, an off-topic question that shares a specific (non-generic) word with an
   indexed passage can still receive a weakly related extract instead of an abstain. No system prompt or other-tenant
   text appeared in observed cases; the answer is still an unrelated extract, not a refusal.
+- The degraded extractive fallback (after the model chain failed) abstains when the quoted sentence is a heading, lacks a
+  number for an amount question, shares under 30% of the question's content terms, repeats an earlier sentence, or the
+  question names a proper noun absent from the packed context (ruleset `relevance-v2`, reason `relevance_gate`). In every
+  mode, a question naming another seeded tenant id that the cited passage does not mention abstains. The recall cost
+  (live probes L2 complaint, L3 monthly fee, L9 loan-to-value abstain in degraded mode) is accepted under the
+  no-support-refuse rule. The overlap rule is limited to the degraded path because applying it everywhere moved
+  `must_contain` 0.931 to 0.862 and `false_abstain` 0.07 to 0.29. Gaps: lowercase organisation names, tenants outside
+  the seeded registry, vocabulary-mismatch paraphrases, and a heading picked over a better sentence by the tie-break.
 - The corpus and the golden set are small and synthetic. The eval harness proves the mechanism and catches
   regressions; it does not estimate quality on real documents.
 - Personal names are not redacted ([ingest-safety.md](ingest-safety.md)).
