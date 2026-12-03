@@ -6,7 +6,9 @@ from collections.abc import Sequence
 from typing import Any
 
 import pytest
+from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import ResponseError
+from structlog.testing import capture_logs
 
 from rag_platform.adapters.fake_job_queue import FakeJobQueue
 from rag_platform.adapters.redis_job_queue import RedisJobQueue
@@ -255,3 +257,104 @@ async def test_idle_worker_poll_logs_nothing_and_does_not_back_off() -> None:
     with capture_logs() as logs:
         await asyncio.wait_for(w.run(stop), timeout=2)
     assert polls == 3 and logs == []
+
+
+class RestartableRedis(FakeRedis):
+    """A FakeRedis that can lose everything (restart without persistence) like the compose one."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.down = 0  # next N calls raise a connection error
+
+    def restart(self) -> None:
+        self.msgs, self.groups, self.pending, self.delivered = [], set(), {}, 0
+
+    def _check(self) -> None:
+        if self.down:
+            self.down -= 1
+            raise RedisConnectionError("connection refused")
+
+    async def xautoclaim(self, *a: Any, **k: Any) -> Any:
+        self._check()
+        return await super().xautoclaim(*a, **k)
+
+    async def xreadgroup(self, group: str, *a: Any, **k: Any) -> Any:
+        self._check()
+        if group not in self.groups:
+            raise ResponseError("NOGROUP No such key 'ingest' or consumer group 'g'")
+        return await super().xreadgroup(group, *a, **k)
+
+
+async def test_redis_nogroup_recreates_the_group_and_the_read_continues() -> None:
+    r = RestartableRedis()
+    q = _queue(r)
+    await q.publish(_job(1))
+    first = await q.claim("w1")
+    assert first is not None and first.job == _job(1)
+    r.restart()  # the group is gone, the queue's cached "ready" flag is now stale
+    await r.xadd("s", {"job": _job(2).model_dump_json()})  # API-side xadd re-creates the stream
+    got = await q.claim("w1")
+    assert got is not None and got.job == _job(2)
+    assert r.group_calls == 2 and r.groups == {"g"}
+
+
+async def test_redis_connection_error_forgets_the_group_and_next_claim_recovers() -> None:
+    r = RestartableRedis()
+    q = _queue(r)
+    await q.publish(_job(1))
+    r.restart()
+    r.down = 1
+    with pytest.raises(RedisConnectionError):
+        await q.claim("w1")
+    await r.xadd("s", {"job": _job(3).model_dump_json()})
+    got = await q.claim("w1")
+    assert got is not None and got.job == _job(3) and r.groups == {"g"}
+
+
+async def test_worker_loop_recovers_from_nogroup_without_a_restart(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    r = RestartableRedis()
+    q = _queue(r)
+    await q.publish(_job(1))
+    r.restart()
+    await r.xadd("s", {"job": _job(2).model_dump_json()})
+    stop, done = asyncio.Event(), []
+
+    class Pipe:
+        async def process(self, job: IngestJob) -> str:
+            done.append(job.job_id)
+            stop.set()
+            return "done"
+
+    w = IngestWorker(q, Pipe(), consumer="w1", block_ms=0)  # type: ignore[arg-type]
+    await asyncio.wait_for(w.run(stop), timeout=5)
+    assert done == [_job(2).job_id]
+
+
+async def test_worker_logs_error_type_and_code_never_message_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def nap(s: float) -> None:
+        return None
+
+    monkeypatch.setattr("rag_platform.worker.ingest_worker.asyncio.sleep", nap)
+    stop = asyncio.Event()
+
+    class Q(FakeJobQueue):
+        n = 0
+
+        async def claim(self, consumer: str, **kw: Any) -> Any:
+            self.n += 1
+            if self.n == 1:
+                raise ResponseError("LOADING user@example.com dataset")
+            stop.set()
+            return None
+
+    with capture_logs() as logs:
+        await asyncio.wait_for(
+            IngestWorker(Q(), None, consumer="w1", block_ms=0).run(stop),  # type: ignore[arg-type]
+            timeout=5,
+        )
+    assert logs[0]["error_type"] == "ResponseError" and logs[0]["error_code"] == "LOADING"
+    assert "example.com" not in repr(logs)

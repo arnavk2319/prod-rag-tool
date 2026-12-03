@@ -106,3 +106,20 @@ The ingest worker writes `rag:worker:heartbeat` (worker id and a unix timestamp)
 blocked event loop stops the beats and the worker reads as `down` once the heartbeat is older than
 `WORKER_HEARTBEAT_STALE_S`. Trade-off: a job stuck on an `await` while the loop keeps turning keeps
 beating; watch ingest job age for that case. The heartbeat Redis client is closed on shutdown.
+
+## Redis restarted: ingest jobs stay `queued`
+
+The compose Redis runs without persistence, so a restart drops the ingest stream and its consumer
+group. The worker handles this itself: on `NOGROUP` (or after a lost connection) it recreates the
+group with `MKSTREAM` and keeps consuming, with backoff of 1 s doubling to 30 s while Redis is
+unreachable. The log line is `ingest_worker_error` with `error_type` and `error_code` (the leading
+Redis code such as `NOGROUP`, never the message), then `ingest_group_recreated`. No worker restart
+is needed.
+
+Limit: messages that were in the stream at the moment of the restart are lost, and the job row in
+Postgres does not hold the file name or ACL labels needed to rebuild them. Jobs left `queued` after
+a restart are recovered by re-uploading the same file (same bytes, same job id, no duplicate
+document or chunk).
+
+Option for human review: persistence for the compose Redis (`--appendonly yes` plus a named volume)
+would keep the stream across restarts. It is a deployment design choice and is not enabled here.

@@ -266,3 +266,29 @@ async def test_exhausted_retries_mark_the_document_failed_and_reupload_recovers(
     assert await s.worker.run_once() is True
     assert q(dsn, "SELECT status FROM ingest_jobs")[0][0] == "done"
     assert await _listed(dsn) == ["indexing"]  # staged, awaiting the admin commit
+
+
+async def test_redis_restart_mid_queue_worker_self_heals_and_keeps_consuming() -> None:
+    """R5-1: Redis restarts without persistence (stream and group gone) while the worker runs."""
+    from rag_platform.adapters.redis_job_queue import RedisJobQueue
+    from tests.unit.test_ingest_queue_worker import RestartableRedis
+
+    r = RestartableRedis()
+    queue = RedisJobQueue(r, stream="s", group="g")  # type: ignore[arg-type]
+    stop = asyncio.Event()
+    pipe = StubPipeline()
+    worker = IngestWorker(queue, pipe, consumer="w1", block_ms=0)  # type: ignore[arg-type]
+    await queue.publish(_job())
+    assert await worker.run_once() is True  # healthy before the restart
+    r.restart()
+    r.down = 1  # the first call after the restart also fails (connection refused)
+    new = _job().model_copy(update={"job_id": job_id_for("t1", "d" * 64), "raw_sha256": "d" * 64})
+    with capture_logs() as logs:
+        with pytest.raises(Exception, match="refused"):
+            await worker.run_once()
+        await r.xadd("s", {"job": new.model_dump_json()})  # a new upload after the restart
+        pipe.stop = stop
+        await asyncio.wait_for(worker.run(stop), timeout=5)
+    assert pipe.done == [_job().job_id, new.job_id] and r.groups == {"g"}
+    assert r.group_calls == 2  # created once before the restart, once after it
+    assert all(e["event"] != "ingest_worker_error" or e["error_type"] for e in logs)
