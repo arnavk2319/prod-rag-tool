@@ -40,7 +40,7 @@ from rag_platform.metrics import (
     LLM_TOKENS,
     TRACE_WRITE_FAILED,
 )
-from rag_platform.services.generation import fake_extractive
+from rag_platform.services.generation import fake_extractive, relevance
 from rag_platform.services.generation.guardrails import check_input, filter_output, scan_context
 from rag_platform.services.generation.prompts import (
     PromptProfile,
@@ -120,7 +120,8 @@ class GenerationResponse:
     citations: list[Citation]
     versions: Versions
     attempts: list[Attempt] = field(default_factory=list)
-    # reason: weak_evidence | model_abstained | chain_exhausted | budget_exhausted | guard reason
+    # reason: weak_evidence | model_abstained | relevance_gate | chain_exhausted
+    # | budget_exhausted | guard reason
     reason: str | None = None
     banner: str | None = None
     evidence: list[EvidencePassage] = field(default_factory=list)
@@ -484,7 +485,7 @@ class GenerationService:
         if evidence_only:
             return self._done(self._evidence_only(res, policy))
         t = time.perf_counter()
-        resp = await self._generate(question, res, policy)
+        resp = await self._generate(question, res, policy, tenant_id)
         ctx.stages["generate"] = _ms(t)
         return self._done(resp)
 
@@ -513,7 +514,11 @@ class GenerationService:
         )  # fmt: skip
 
     async def _generate(
-        self, question: str, res: RetrievalResult, policy: tuple[str | None, str | None]
+        self,
+        question: str,
+        res: RetrievalResult,
+        policy: tuple[str | None, str | None],
+        tenant_id: str = "",
     ) -> GenerationResponse:
         units = [PackedUnit.from_passage(p) for p in res.passages]
         messages: list[Message] = render_answer_prompt(
@@ -540,6 +545,14 @@ class GenerationService:
             fa = fake_extractive.answer(question, units)
             served, payload, mode = fake_extractive.SERVED_MODEL, fa.payload, "fallback"
             attempts.append(Attempt(model=served, outcome="ok"))
+        gated = False
+        if payload is not None:
+            # overlap check only on a degraded fallback; a model-free chain's extractive answer
+            # is the design and is tuned by the eval, so it gets the entity check alone
+            degraded = mode == "fallback" and not self._model_free
+            payload, gated = relevance.gate_payload(
+                question, payload, units, tenant_id=tenant_id, degraded=degraded
+            )
         versions = self._versions(served, res, policy)
         over_budget = any(a.outcome == "budget_exhausted" for a in attempts)
         if payload is None:
@@ -555,7 +568,7 @@ class GenerationService:
         if vr.status != "verified":
             return GenerationResponse(
                 "abstained", mode, ABSTAIN_TEXT, [], versions, attempts,
-                reason="model_abstained", cacheable=cacheable,
+                reason=relevance.REASON if gated else "model_abstained", cacheable=cacheable,
             )  # fmt: skip
         filtered = filter_output(vr.text, settings=self._guard)
         return GenerationResponse(
