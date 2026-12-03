@@ -21,7 +21,7 @@ from rag_platform.settings import get_settings
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     """Open the app connection pool (ADR-0011) for the process; close it on shutdown."""
     settings = get_settings()
-    await open_pool(settings.database_url)
+    await open_pool(settings.database_url, bounded=True)
     try:
         await warm_up(settings)  # real mode: load models from cache before /readyz can pass
     except EmbedderUnavailable:

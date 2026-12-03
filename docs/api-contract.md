@@ -182,3 +182,14 @@ response and its `NotReady` schema are new; the OpenAPI snapshot was regenerated
 Cost note: the API opens a fresh Postgres connection per DB call (no pool), so a cache-hit request still pays a connect;
 `/readyz` adds at most 0.5 connections/s however often it is probed, because one real check is shared for 2 s. Measured
 hop costs are in `docs/perf/hops.md`.
+
+## Bounded waits and the ingest queue (additive, no version bump)
+
+- `POST /v1/documents` with the ingest queue (Redis) unreachable or timing out answers `503 dependency_unavailable` with
+  `Retry-After: 5` (it was a `500 internal_error`). The job row this request queued is marked `failed` (reason
+  `queue_unavailable`), so nothing waits in `queued` for a message that was never sent; no document row exists yet (the
+  worker creates it). Retrying the same bytes re-queues that same job (same content hash) and publishes it once.
+- API database calls are bounded by `DB_STATEMENT_TIMEOUT_MS` (server side, a slow query: `504 dependency_unavailable`) and
+  `DB_REQUEST_DEADLINE_S` (client side, one transaction block, which also covers a stalled server that never answers), as
+  well as the pool wait `DB_POOL_ACQUIRE_TIMEOUT_S`. A pool wait or deadline timeout answers `503 dependency_unavailable`
+  with `Retry-After` instead of hanging. The worker, ingest and owner/admin connections are not bounded.
